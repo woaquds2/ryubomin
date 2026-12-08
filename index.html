@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#f7e8f1">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="보민">
+  <title>보민</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- 처음 설정 화면 -->
+  <section id="setup" class="screen" hidden>
+    <div class="setup-card">
+      <div class="setup-logo">💌</div>
+      <h1>처음 설정</h1>
+      <p class="hint">세 가지 모두 이 기기에만 저장돼요.</p>
+
+      <label>저장소 이름
+        <input id="setup-repo" type="text" placeholder="아이디/저장소" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+
+      <label>GitHub 토큰
+        <input id="setup-token" type="password" placeholder="github_pat_..." autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+
+      <label>암호 열쇠
+        <input id="setup-key" type="text" placeholder="base64 32바이트" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+      <div class="row">
+        <button id="setup-genkey" class="btn ghost" type="button">새 열쇠 만들기</button>
+        <button id="setup-copykey" class="btn ghost" type="button">열쇠 복사</button>
+      </div>
+      <p class="hint small">새로 만든 열쇠는 저장소 Secrets의 <b>VAULT_KEY</b>에도 똑같이 넣어야 해요. 메모장에도 따로 보관해 두세요.</p>
+
+      <button id="setup-start" class="btn primary" type="button">시작하기</button>
+      <p id="setup-status" class="status"></p>
+    </div>
+  </section>
+
+  <!-- 채팅 화면 -->
+  <section id="chat" class="screen" hidden>
+    <header class="topbar">
+      <div class="topbar-title">
+        <img id="top-avatar" class="avatar small" alt="">
+        <span id="top-name">보민</span>
+      </div>
+      <button id="open-settings" class="icon-btn" type="button" aria-label="설정">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm8.6 4.9-1.9-.4a6.8 6.8 0 0 1-.6 1.5l1.1 1.6a.8.8 0 0 1-.1 1l-1.2 1.2a.8.8 0 0 1-1 .1l-1.6-1.1c-.5.3-1 .5-1.5.6l-.4 1.9a.8.8 0 0 1-.8.7h-1.7a.8.8 0 0 1-.8-.7l-.4-1.9a6.8 6.8 0 0 1-1.5-.6l-1.6 1.1a.8.8 0 0 1-1-.1l-1.2-1.2a.8.8 0 0 1-.1-1l1.1-1.6a6.8 6.8 0 0 1-.6-1.5l-1.9-.4a.8.8 0 0 1-.7-.8v-1.7c0-.4.3-.7.7-.8l1.9-.4c.1-.5.3-1 .6-1.5L4.4 6.1a.8.8 0 0 1 .1-1l1.2-1.2a.8.8 0 0 1 1-.1l1.6 1.1c.5-.3 1-.5 1.5-.6l.4-1.9c.1-.4.4-.7.8-.7h1.7c.4 0 .7.3.8.7l.4 1.9c.5.1 1 .3 1.5.6l1.6-1.1a.8.8 0 0 1 1 .1l1.2 1.2c.3.3.3.7.1 1l-1.1 1.6c.3.5.5 1 .6 1.5l1.9.4c.4.1.7.4.7.8v1.7c0 .4-.3.7-.7.8Z"/></svg>
+      </button>
+    </header>
+
+    <main id="messages" class="messages" aria-live="polite"></main>
+
+    <div id="reply-bar" class="reply-bar" hidden>
+      <span id="reply-error"></span>
+      <button id="retry-btn" class="btn small primary" type="button">답장 다시 받기</button>
+    </div>
+
+    <footer class="composer">
+      <textarea id="input" rows="1" placeholder="메시지 입력"></textarea>
+      <button id="send-btn" class="send-btn" type="button" aria-label="보내기" disabled>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
+      </button>
+    </footer>
+  </section>
+
+  <!-- 설정 화면 -->
+  <section id="settings" class="screen sheet" hidden>
+    <header class="topbar">
+      <button id="close-settings" class="icon-btn" type="button" aria-label="닫기">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M15.4 4.6 8 12l7.4 7.4-1.4 1.4L5.2 12 14 3.2z"/></svg>
+      </button>
+      <div class="topbar-title"><span>설정</span></div>
+      <button id="save-settings" class="btn small primary" type="button">저장</button>
+    </header>
+
+    <div class="settings-body">
+      <div class="group">
+        <h2>캐릭터</h2>
+        <div class="avatar-edit">
+          <img id="set-avatar-preview" class="avatar large" alt="프사">
+          <div class="col">
+            <label class="btn ghost small file-btn">프사 바꾸기
+              <input id="set-avatar-file" type="file" accept="image/*" hidden>
+            </label>
+            <button id="set-avatar-clear" class="btn ghost small" type="button">기본 프사로</button>
+          </div>
+        </div>
+        <label>캐릭터 이름<input id="set-char-name" type="text"></label>
+        <label>내 이름<input id="set-user-name" type="text"></label>
+        <label>캐릭터 프롬프트
+          <textarea id="set-prompt" rows="8" placeholder="성격, 관계, 배경, 말버릇 등을 자유롭게 써 주세요."></textarea>
+        </label>
+        <label>말투 예시
+          <textarea id="set-examples" rows="5" placeholder="캐릭터가 실제로 보낼 법한 문자를 몇 줄 적어 주세요."></textarea>
+        </label>
+      </div>
+
+      <div class="group">
+        <h2>답장</h2>
+        <label>시간대<input id="set-timezone" type="text" list="tz-list" autocapitalize="off"></label>
+        <datalist id="tz-list">
+          <option value="Asia/Seoul"><option value="Asia/Tokyo"><option value="America/New_York">
+          <option value="America/Los_Angeles"><option value="Europe/London"><option value="Europe/Paris">
+          <option value="Australia/Sydney">
+        </datalist>
+        <div class="grid2">
+          <label>말풍선 최대 개수<input id="set-max-bubbles" type="number" min="1" max="10"></label>
+          <label>모아 보내기(초)<input id="set-batch-delay" type="number" min="0" max="30"></label>
+          <label>최근 대화 개수<input id="set-recent" type="number" min="10" max="200"></label>
+          <label>요약 시작 기준<input id="set-summarize" type="number" min="20" max="400"></label>
+        </div>
+        <label>모델 이름<input id="set-model" type="text" autocapitalize="off" spellcheck="false"></label>
+        <p class="hint small">최근 대화 개수만큼만 그대로 보내고, 요약 안 된 대화가 '요약 시작 기준'을 넘으면 오래된 부분을 요약해요.</p>
+      </div>
+
+      <div class="group">
+        <h2>기억</h2>
+        <p id="memory-view" class="memory-view">아직 요약된 기억이 없어요.</p>
+      </div>
+
+      <div class="group">
+        <h2>이 기기</h2>
+        <p class="hint small">저장소: <b id="dev-repo"></b></p>
+        <div class="row">
+          <button id="dev-copykey" class="btn ghost small" type="button">암호 열쇠 복사</button>
+          <button id="dev-logout" class="btn ghost small" type="button">기기 설정 지우기</button>
+        </div>
+        <button id="clear-chat" class="btn danger small" type="button">대화 기록 전부 지우기</button>
+      </div>
+      <p id="settings-status" class="status"></p>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

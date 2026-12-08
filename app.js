@@ -1,0 +1,694 @@
+/* AI 캐릭터 메신저 — GitHub Pages + Contents API + Actions */
+'use strict';
+
+const DATA_BRANCH = 'data';
+const CONFIG_PATH = 'data/config.json';
+const CHAT_PATH = 'data/chat.json';
+const WORKFLOW = 'reply.yml';
+const LS = { repo: 'msg.repo', token: 'msg.token', key: 'msg.key' };
+
+const DEFAULT_CONFIG = {
+  character_name: '류보민',
+  user_name: '차나희',
+  prompt: '',
+  style_examples: '',
+  timezone: 'Asia/Seoul',
+  avatar: '',
+  model: 'claude-sonnet-5-5',
+  max_bubbles: 4,
+  batch_delay_sec: 3,
+  recent_count: 40,
+  summarize_after: 80,
+  max_tokens: 1024,
+};
+const EMPTY_CHAT = { messages: [], summary: '', summary_until: null };
+
+const state = {
+  repo: '', token: '', keyB64: '', cryptoKey: null,
+  config: { ...DEFAULT_CONFIG },
+  chat: { ...EMPTY_CHAT, messages: [] },
+  pending: [],          // 아직 커밋 안 된 내 메시지
+  flushTimer: null,
+  flushing: false,
+  waiting: false,       // 답장 작업 진행 중
+  replyError: '',
+  draftAvatar: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+/* ========== 유틸 ========== */
+function bytesToB64(bytes) {
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let s = '';
+  for (let i = 0; i < arr.length; i += 0x8000) s += String.fromCharCode.apply(null, arr.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function b64ToBytes(b64) {
+  const s = atob(b64.replace(/\s/g, ''));
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const uid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+
+let toastTimer;
+function toast(text, ms = 2600) {
+  const t = $('toast');
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast('복사했어요'); }
+  catch { prompt('아래 내용을 길게 눌러 복사하세요', text); }
+}
+
+/* ========== 암호화 (AES-256-GCM) ========== */
+async function importKey(b64) {
+  let raw;
+  try { raw = b64ToBytes(b64.trim()); } catch { throw new Error('암호 열쇠 형식이 이상해요 (base64가 아니에요).'); }
+  if (raw.length !== 32) throw new Error('암호 열쇠는 32바이트여야 해요. 지금은 ' + raw.length + '바이트예요.');
+  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+function generateKey() {
+  return bytesToB64(crypto.getRandomValues(new Uint8Array(32)));
+}
+async function encryptJSON(obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plain = new TextEncoder().encode(JSON.stringify(obj));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, state.cryptoKey, plain);
+  return JSON.stringify({ v: 1, alg: 'AES-256-GCM', iv: bytesToB64(iv), ct: bytesToB64(ct) });
+}
+async function decryptJSON(text) {
+  const box = JSON.parse(text);
+  if (!box || !box.iv || !box.ct) throw new Error('암호화된 파일 형식이 아니에요.');
+  try {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(box.iv) }, state.cryptoKey, b64ToBytes(box.ct));
+    return JSON.parse(new TextDecoder().decode(plain));
+  } catch {
+    throw new Error('암호를 풀 수 없어요. 열쇠가 저장소에 쓴 것과 같은지 확인하세요.');
+  }
+}
+
+/* ========== GitHub API ========== */
+async function gh(path, opts = {}) {
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    Authorization: 'Bearer ' + state.token,
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+  if (opts.body) headers['Content-Type'] = 'application/json';
+  const res = await fetch('https://api.github.com' + path, { ...opts, headers, cache: 'no-store' });
+  if (res.status === 204) return null;
+  let data = null;
+  const text = await res.text();
+  if (text) { try { data = JSON.parse(text); } catch { data = text; } }
+  if (!res.ok) {
+    const err = new Error(ghMessage(res.status, data));
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+function ghMessage(status, data) {
+  const m = (data && data.message) || '';
+  if (status === 401) return 'GitHub 토큰이 틀렸거나 만료됐어요.';
+  if (status === 403) return '토큰 권한이 부족해요 (Contents, Actions 읽기/쓰기). ' + m;
+  if (status === 404) return '찾을 수 없어요. 저장소 이름과 토큰의 저장소 선택을 확인하세요.';
+  return 'GitHub 오류 ' + status + (m ? ': ' + m : '');
+}
+const repoPath = (p) => '/repos/' + state.repo + p;
+
+async function ensureDataBranch() {
+  try {
+    await gh(repoPath('/git/ref/heads/' + DATA_BRANCH));
+    return;
+  } catch (e) {
+    if (e.status !== 404) throw e;
+  }
+  const repo = await gh(repoPath(''));
+  const base = await gh(repoPath('/git/ref/heads/' + repo.default_branch));
+  await gh(repoPath('/git/refs'), {
+    method: 'POST',
+    body: JSON.stringify({ ref: 'refs/heads/' + DATA_BRANCH, sha: base.object.sha }),
+  });
+}
+
+// 파일 읽기 → { data, sha }  (없으면 data=null)
+async function readFile(path) {
+  let meta;
+  try {
+    meta = await gh(repoPath('/contents/' + path + '?ref=' + DATA_BRANCH + '&t=' + Date.now()));
+  } catch (e) {
+    if (e.status === 404) return { data: null, sha: null };
+    throw e;
+  }
+  let b64 = meta.content;
+  if (!b64 && meta.sha) {
+    // 1MB가 넘으면 content가 비어 있으니 blob으로 받는다
+    const blob = await gh(repoPath('/git/blobs/' + meta.sha));
+    b64 = blob.content;
+  }
+  const text = atob((b64 || '').replace(/\s/g, ''));
+  return { data: await decryptJSON(text), sha: meta.sha };
+}
+
+async function writeFile(path, data, sha, message) {
+  const body = { message, content: btoa(await encryptJSON(data)), branch: DATA_BRANCH };
+  if (sha) body.sha = sha;
+  const res = await gh(repoPath('/contents/' + path), { method: 'PUT', body: JSON.stringify(body) });
+  return res.content.sha;
+}
+
+// 받아오기 → 다시 적용 → 올리기, 부딪히면 재시도
+async function updateFile(path, fallback, mutate, message) {
+  let lastErr;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data, sha } = await readFile(path);
+    const next = mutate(structuredClone(data ?? fallback));
+    try {
+      await writeFile(path, next, sha, message);
+      return next;
+    } catch (e) {
+      lastErr = e;
+      if (e.status === 409 || e.status === 422) { await sleep(400 + attempt * 600); continue; }
+      throw e;
+    }
+  }
+  throw lastErr;
+}
+
+/* ========== 시간 표시 ========== */
+function tz() {
+  const z = state.config.timezone || 'Asia/Seoul';
+  try { new Intl.DateTimeFormat('ko-KR', { timeZone: z }); return z; } catch { return 'Asia/Seoul'; }
+}
+function dayKey(iso) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+}
+function dayLabel(iso) {
+  return new Intl.DateTimeFormat('ko-KR', { timeZone: tz(), year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' }).format(new Date(iso));
+}
+function timeLabel(iso) {
+  return new Intl.DateTimeFormat('ko-KR', { timeZone: tz(), hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+}
+const minuteKey = (iso) => dayKey(iso) + ' ' + timeLabel(iso);
+
+/* ========== 프사 ========== */
+function defaultAvatar(name) {
+  const ch = (name || '?').trim().slice(-2, -1) || (name || '?').slice(0, 1);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd6e7"/><stop offset="1" stop-color="#d9cff7"/></linearGradient></defs>
+    <rect width="100" height="100" fill="url(#g)"/>
+    <text x="50" y="50" dy=".35em" text-anchor="middle" font-size="42" font-family="sans-serif" font-weight="700" fill="#7a5c86">${ch.replace(/[<&>]/g, '')}</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+const avatarSrc = () => state.config.avatar || defaultAvatar(state.config.character_name);
+
+function resizeImage(file, size = 256) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const s = Math.min(img.width, img.height);
+      c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('이미지를 열 수 없어요.')); };
+    img.src = url;
+  });
+}
+
+/* ========== 화면 그리기 ========== */
+function show(screen) {
+  for (const id of ['setup', 'chat', 'settings']) $(id).hidden = id !== screen && !(screen === 'settings' && id === 'chat');
+}
+
+function renderHeader() {
+  $('top-name').textContent = state.config.character_name || '캐릭터';
+  $('top-avatar').src = avatarSrc();
+  document.title = state.config.character_name || '메신저';
+}
+
+function renderMessages() {
+  const box = $('messages');
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  const list = [
+    ...state.chat.messages,
+    ...state.pending.map((m) => ({ ...m, _pending: true })),
+  ];
+  box.textContent = '';
+
+  if (!list.length && !state.waiting) {
+    const e = document.createElement('div');
+    e.className = 'empty';
+    e.textContent = `${state.config.character_name}에게 첫 메시지를 보내 보세요 💬`;
+    box.appendChild(e);
+  }
+
+  let prevDay = null;
+  list.forEach((m, i) => {
+    const day = dayKey(m.ts);
+    if (day !== prevDay) {
+      const d = document.createElement('div');
+      d.className = 'divider';
+      d.innerHTML = '<span></span>';
+      d.firstChild.textContent = dayLabel(m.ts);
+      box.appendChild(d);
+    }
+    const prev = list[i - 1];
+    const next = list[i + 1];
+    const groupStart = !prev || prev.role !== m.role || day !== prevDay || minuteKey(prev.ts) !== minuteKey(m.ts);
+    const showTime = !next || next.role !== m.role || minuteKey(next.ts) !== minuteKey(m.ts) || !!next._pending !== !!m._pending;
+    prevDay = day;
+    box.appendChild(m.role === 'user' ? mineRow(m, groupStart, showTime) : theirsRow(m, groupStart, showTime));
+  });
+
+  if (state.waiting) box.appendChild(typingRow(!list.length || list[list.length - 1].role !== 'assistant'));
+
+  renderReplyBar();
+  if (nearBottom || state.forceScroll) { box.scrollTop = box.scrollHeight; state.forceScroll = false; }
+}
+
+function bubble(text) {
+  const b = document.createElement('div');
+  b.className = 'bubble';
+  b.textContent = text;
+  return b;
+}
+function meta(m, showTime) {
+  const t = document.createElement('div');
+  t.className = 'meta';
+  if (m._pending) {
+    const p = document.createElement('span');
+    p.className = 'pending-label';
+    p.textContent = '보내는 중';
+    t.appendChild(p);
+  }
+  if (showTime) t.appendChild(document.createTextNode(timeLabel(m.ts)));
+  return t;
+}
+function mineRow(m, groupStart, showTime) {
+  const row = document.createElement('div');
+  row.className = 'msg-row mine' + (groupStart ? ' group-start' : '') + (m._pending ? ' pending' : '');
+  const line = document.createElement('div');
+  line.className = 'line';
+  line.append(bubble(m.text), meta(m, showTime || m._pending));
+  row.appendChild(line);
+  return row;
+}
+function theirsRow(m, groupStart, showTime) {
+  const row = document.createElement('div');
+  row.className = 'msg-row theirs' + (groupStart ? ' group-start' : '');
+  const wrap = document.createElement('div');
+  wrap.className = 'theirs-wrap';
+  const slot = document.createElement('div');
+  slot.className = 'avatar-slot';
+  const col = document.createElement('div');
+  col.className = 'theirs-col';
+  if (groupStart) {
+    const img = document.createElement('img');
+    img.className = 'avatar msg';
+    img.src = avatarSrc();
+    img.alt = '';
+    slot.appendChild(img);
+    const name = document.createElement('div');
+    name.className = 'sender';
+    name.textContent = state.config.character_name;
+    col.appendChild(name);
+  }
+  const line = document.createElement('div');
+  line.className = 'line';
+  line.append(bubble(m.text), meta(m, showTime));
+  col.appendChild(line);
+  wrap.append(slot, col);
+  row.appendChild(wrap);
+  return row;
+}
+function typingRow(withHead) {
+  const row = theirsRow({ text: '', ts: new Date().toISOString() }, withHead, false);
+  const b = row.querySelector('.bubble');
+  b.className = 'bubble typing';
+  b.innerHTML = '<i></i><i></i><i></i>';
+  row.querySelector('.meta').remove();
+  return row;
+}
+
+function lastIsUnanswered() {
+  const msgs = state.chat.messages;
+  return msgs.length > 0 && msgs[msgs.length - 1].role === 'user';
+}
+function renderReplyBar() {
+  const show = !state.waiting && !state.flushing && !state.pending.length && (state.replyError || lastIsUnanswered());
+  $('reply-bar').hidden = !show;
+  $('reply-error').textContent = state.replyError || '아직 답장이 없어요.';
+}
+
+/* ========== 데이터 불러오기 ========== */
+async function loadConfig() {
+  const { data } = await readFile(CONFIG_PATH);
+  state.config = { ...DEFAULT_CONFIG, ...(data || {}) };
+  return data;
+}
+async function loadChat() {
+  const { data } = await readFile(CHAT_PATH);
+  state.chat = { ...EMPTY_CHAT, ...(data || {}) };
+  state.chat.messages = state.chat.messages || [];
+}
+
+let refreshing = false;
+async function refresh() {
+  if (refreshing || !state.cryptoKey) return;
+  refreshing = true;
+  try {
+    await Promise.all([loadConfig(), loadChat()]);
+    renderHeader();
+    renderMessages();
+    if (!state.waiting) resumeRunningJob();
+  } catch (e) {
+    toast(e.message, 4000);
+  } finally {
+    refreshing = false;
+  }
+}
+
+/* ========== 보내기 ========== */
+function send() {
+  const input = $('input');
+  const text = input.value.replace(/\s+$/, '');
+  if (!text.trim()) return;
+  state.pending.push({ id: uid(), role: 'user', text, ts: new Date().toISOString() });
+  state.replyError = '';
+  input.value = '';
+  autoGrow();
+  updateSendBtn();
+  state.forceScroll = true;
+  renderMessages();
+  clearTimeout(state.flushTimer);
+  const delay = Math.max(0, Number(state.config.batch_delay_sec) || 0) * 1000;
+  state.flushTimer = setTimeout(flush, delay);
+}
+
+async function flush() {
+  if (state.flushing || !state.pending.length) return;
+  state.flushing = true;
+  const batch = state.pending.slice();
+  try {
+    state.chat = await updateFile(CHAT_PATH, EMPTY_CHAT, (chat) => {
+      chat.messages = chat.messages || [];
+      const have = new Set(chat.messages.map((m) => m.id));
+      for (const m of batch) if (!have.has(m.id)) chat.messages.push(m);
+      return chat;
+    }, 'chat: user message');
+    state.pending = state.pending.filter((m) => !batch.includes(m));
+  } catch (e) {
+    state.flushing = false;
+    state.replyError = '메시지를 저장하지 못했어요. ' + e.message;
+    renderMessages();
+    return;
+  }
+  state.flushing = false;
+  renderMessages();
+  if (state.pending.length) { flush(); return; }
+  if (!state.waiting) requestReply();
+}
+
+/* ========== 답장 요청과 확인 ========== */
+async function requestReply() {
+  if (state.waiting) return;
+  state.waiting = true;
+  state.replyError = '';
+  state.forceScroll = true;
+  renderMessages();
+  let ok = false;
+  try {
+    const requestId = uid();
+    if (!state.defaultBranch) state.defaultBranch = (await gh(repoPath(''))).default_branch;
+    await gh(repoPath('/actions/workflows/' + WORKFLOW + '/dispatches'), {
+      method: 'POST',
+      body: JSON.stringify({ ref: state.defaultBranch, inputs: { request_id: requestId } }),
+    });
+    const runId = await findRun(requestId);
+    const run = await waitForRun(runId);
+    await loadChat();
+    if (run.conclusion === 'success' || run.conclusion === 'cancelled') ok = !lastIsUnanswered();
+    if (!ok) state.replyError = run.conclusion === 'success' ? '답장이 비어 있어요.' : '답장 작업이 실패했어요 (Actions 탭 확인).';
+  } catch (e) {
+    state.replyError = e.message;
+  }
+  state.waiting = false;
+  state.forceScroll = true;
+  renderMessages();
+  // 기다리는 동안 새로 보낸 메시지가 있으면 이어서 요청
+  if (ok && lastIsUnanswered()) requestReply();
+}
+
+async function findRun(requestId) {
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    await sleep(2500);
+    const res = await gh(repoPath('/actions/workflows/' + WORKFLOW + '/runs?event=workflow_dispatch&per_page=10'));
+    const run = (res.workflow_runs || []).find((r) => (r.display_title || r.name || '').includes(requestId));
+    if (run) return run.id;
+  }
+  throw new Error('답장 작업이 시작되지 않았어요. 저장소에 reply.yml이 있는지 확인하세요.');
+}
+
+async function waitForRun(runId) {
+  const deadline = Date.now() + 5 * 60_000;
+  while (Date.now() < deadline) {
+    const run = await gh(repoPath('/actions/runs/' + runId));
+    if (run.status === 'completed') return run;
+    await sleep(3000);
+  }
+  throw new Error('답장이 너무 오래 걸려요. 잠시 뒤 다시 열어 보세요.');
+}
+
+// 앱을 다시 열었을 때 돌고 있는 작업이 있으면 이어서 기다린다
+async function resumeRunningJob() {
+  try {
+    const res = await gh(repoPath('/actions/workflows/' + WORKFLOW + '/runs?per_page=5'));
+    const running = (res.workflow_runs || []).find((r) => r.status !== 'completed');
+    if (!running || state.waiting) return;
+    state.waiting = true;
+    renderMessages();
+    let ok = false;
+    try { const run = await waitForRun(running.id); await loadChat(); ok = run.conclusion === 'success'; } catch {}
+    state.waiting = false;
+    state.forceScroll = true;
+    renderMessages();
+    // 그 사이 보낸 메시지가 답장 없이 남아 있으면 이어서 요청
+    if (ok && !state.pending.length && lastIsUnanswered()) requestReply();
+  } catch { /* 조용히 무시 */ }
+}
+
+/* ========== 입력창 ========== */
+function autoGrow() {
+  const t = $('input');
+  t.style.height = 'auto';
+  t.style.height = Math.min(t.scrollHeight, 120) + 'px';
+}
+function updateSendBtn() { $('send-btn').disabled = !$('input').value.trim(); }
+const isTouch = matchMedia('(pointer: coarse)').matches;
+
+/* ========== 설정 화면 ========== */
+function openSettings() {
+  const c = state.config;
+  $('set-char-name').value = c.character_name;
+  $('set-user-name').value = c.user_name;
+  $('set-prompt').value = c.prompt;
+  $('set-examples').value = c.style_examples;
+  $('set-timezone').value = c.timezone;
+  $('set-max-bubbles').value = c.max_bubbles;
+  $('set-batch-delay').value = c.batch_delay_sec;
+  $('set-recent').value = c.recent_count;
+  $('set-summarize').value = c.summarize_after;
+  $('set-model').value = c.model;
+  state.draftAvatar = c.avatar;
+  $('set-avatar-preview').src = c.avatar || defaultAvatar(c.character_name);
+  $('memory-view').textContent = state.chat.summary || '아직 요약된 기억이 없어요.';
+  $('dev-repo').textContent = state.repo;
+  setStatus('settings-status', '');
+  show('settings');
+}
+
+function num(id, min, max, fallback) {
+  const n = parseInt($(id).value, 10);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+async function saveSettings() {
+  const tzValue = $('set-timezone').value.trim() || 'Asia/Seoul';
+  try { new Intl.DateTimeFormat('ko-KR', { timeZone: tzValue }); }
+  catch { setStatus('settings-status', '시간대 이름이 올바르지 않아요 (예: Asia/Seoul).', true); return; }
+  const patch = {
+    character_name: $('set-char-name').value.trim() || DEFAULT_CONFIG.character_name,
+    user_name: $('set-user-name').value.trim() || DEFAULT_CONFIG.user_name,
+    prompt: $('set-prompt').value,
+    style_examples: $('set-examples').value,
+    timezone: tzValue,
+    avatar: state.draftAvatar || '',
+    max_bubbles: num('set-max-bubbles', 1, 10, DEFAULT_CONFIG.max_bubbles),
+    batch_delay_sec: num('set-batch-delay', 0, 30, DEFAULT_CONFIG.batch_delay_sec),
+    recent_count: num('set-recent', 10, 200, DEFAULT_CONFIG.recent_count),
+    summarize_after: num('set-summarize', 20, 400, DEFAULT_CONFIG.summarize_after),
+    model: $('set-model').value.trim() || DEFAULT_CONFIG.model,
+  };
+  if (patch.summarize_after <= patch.recent_count) patch.summarize_after = patch.recent_count + 20;
+  $('save-settings').disabled = true;
+  setStatus('settings-status', '저장하는 중…');
+  try {
+    state.config = await updateFile(CONFIG_PATH, DEFAULT_CONFIG, (c) => ({ ...DEFAULT_CONFIG, ...c, ...patch }), 'config: update');
+    renderHeader();
+    renderMessages();
+    show('chat');
+    toast('저장했어요');
+  } catch (e) {
+    setStatus('settings-status', e.message, true);
+  } finally {
+    $('save-settings').disabled = false;
+  }
+}
+
+async function clearChat() {
+  if (!confirm('대화 기록과 기억(요약)을 모두 지울까요? 되돌릴 수 없어요.')) return;
+  setStatus('settings-status', '지우는 중…');
+  try {
+    state.chat = await updateFile(CHAT_PATH, EMPTY_CHAT, () => ({ ...EMPTY_CHAT, messages: [] }), 'chat: clear');
+    state.pending = [];
+    state.replyError = '';
+    $('memory-view').textContent = '아직 요약된 기억이 없어요.';
+    renderMessages();
+    setStatus('settings-status', '대화 기록을 지웠어요.');
+  } catch (e) {
+    setStatus('settings-status', e.message, true);
+  }
+}
+
+function setStatus(id, text, isError = false) {
+  const el = $(id);
+  el.textContent = text;
+  el.classList.toggle('error', isError);
+}
+
+/* ========== 처음 설정 ========== */
+async function startSetup() {
+  const repo = $('setup-repo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '');
+  const token = $('setup-token').value.trim();
+  const keyB64 = $('setup-key').value.trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return setStatus('setup-status', '저장소 이름은 아이디/저장소 형식이에요.', true);
+  if (!token) return setStatus('setup-status', 'GitHub 토큰을 넣어 주세요.', true);
+  if (!keyB64) return setStatus('setup-status', '암호 열쇠를 넣거나 새로 만들어 주세요.', true);
+
+  $('setup-start').disabled = true;
+  setStatus('setup-status', '연결하는 중…');
+  try {
+    state.cryptoKey = await importKey(keyB64);
+    state.repo = repo; state.token = token; state.keyB64 = keyB64;
+    await gh(repoPath(''));
+    await ensureDataBranch();
+    const existing = await loadConfig();
+    if (!existing) await writeFile(CONFIG_PATH, state.config, null, 'config: init');
+    localStorage.setItem(LS.repo, repo);
+    localStorage.setItem(LS.token, token);
+    localStorage.setItem(LS.key, keyB64);
+    await enterChat();
+  } catch (e) {
+    state.cryptoKey = null;
+    setStatus('setup-status', e.message, true);
+  } finally {
+    $('setup-start').disabled = false;
+  }
+}
+
+async function enterChat() {
+  show('chat');
+  renderHeader();
+  renderMessages();
+  state.forceScroll = true;
+  await refresh();
+}
+
+/* ========== 이벤트 연결 ========== */
+function bind() {
+  $('setup-genkey').onclick = () => {
+    if ($('setup-key').value.trim() && !confirm('이미 열쇠가 들어 있어요. 새로 만들면 기존 데이터는 못 열어요. 계속할까요?')) return;
+    $('setup-key').value = generateKey();
+    toast('새 열쇠를 만들었어요. 복사해서 VAULT_KEY에 넣어 주세요.', 3500);
+  };
+  $('setup-copykey').onclick = () => { const k = $('setup-key').value.trim(); if (k) copyText(k); };
+  $('setup-start').onclick = startSetup;
+
+  const input = $('input');
+  input.addEventListener('input', () => { autoGrow(); updateSendBtn(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !isTouch) {
+      e.preventDefault();
+      send();
+    }
+  });
+  $('send-btn').addEventListener('click', () => { send(); input.focus(); });
+  $('retry-btn').onclick = () => {
+    state.replyError = '';
+    if (state.pending.length) flush(); else requestReply();
+  };
+
+  $('open-settings').onclick = openSettings;
+  $('close-settings').onclick = () => show('chat');
+  $('save-settings').onclick = saveSettings;
+  $('set-avatar-file').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      state.draftAvatar = await resizeImage(f);
+      $('set-avatar-preview').src = state.draftAvatar;
+    } catch (err) { toast(err.message); }
+    e.target.value = '';
+  };
+  $('set-avatar-clear').onclick = () => {
+    state.draftAvatar = '';
+    $('set-avatar-preview').src = defaultAvatar($('set-char-name').value);
+  };
+  $('dev-copykey').onclick = () => copyText(state.keyB64);
+  $('dev-logout').onclick = () => {
+    if (!confirm('이 기기에 저장된 저장소, 토큰, 열쇠를 지울까요? (저장소의 대화는 그대로예요)')) return;
+    Object.values(LS).forEach((k) => localStorage.removeItem(k));
+    location.reload();
+  };
+  $('clear-chat').onclick = clearChat;
+
+  // 앱으로 돌아오면 새로고침
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refresh();
+    else if (state.pending.length) { clearTimeout(state.flushTimer); flush(); }
+  });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) refresh(); });
+}
+
+/* ========== 시작 ========== */
+(async function init() {
+  bind();
+  state.repo = localStorage.getItem(LS.repo) || '';
+  state.token = localStorage.getItem(LS.token) || '';
+  state.keyB64 = localStorage.getItem(LS.key) || '';
+  if (state.repo && state.token && state.keyB64) {
+    try {
+      state.cryptoKey = await importKey(state.keyB64);
+      await enterChat();
+      return;
+    } catch (e) {
+      setStatus('setup-status', e.message, true);
+    }
+  }
+  $('setup-repo').value = state.repo;
+  $('setup-token').value = state.token;
+  $('setup-key').value = state.keyB64;
+  show('setup');
+})();
