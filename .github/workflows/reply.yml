@@ -1,0 +1,50 @@
+name: reply
+run-name: reply ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: "앱이 작업을 찾기 위한 표시"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+# 답장 작업은 한 번에 하나씩만
+concurrency:
+  group: reply
+  cancel-in-progress: false
+
+jobs:
+  reply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 대화 데이터 받아오기 (data 브랜치)
+        uses: actions/checkout@v4
+        with:
+          ref: data
+          path: repo
+
+      - name: 스크립트 받아오기 (기본 브랜치)
+        uses: actions/checkout@v4
+        with:
+          path: code
+          sparse-checkout: .github/scripts
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 라이브러리 설치
+        run: pip install --quiet cryptography
+
+      - name: 답장 만들기
+        working-directory: repo
+        env:
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+          DATA_BRANCH: data
+        run: python ../code/.github/scripts/reply.py
