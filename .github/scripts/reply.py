@@ -465,6 +465,8 @@ def png_to_jpg(png: bytes) -> bytes:
 
 
 # ================= Supabase (미니홈피) =================
+RESERVED_APPS = {"cherrytalk", "cherry", "app", "test", "bomin", "me", "admin", "minihompy"}
+
 class Hompy:
     def __init__(self, cfg):
         h = cfg["hompy"]
@@ -472,6 +474,8 @@ class Hompy:
         if self.space and not re.fullmatch(r"[A-Za-z0-9!@$&'()*+,;=:._-]+", self.space):
             raise TaskError("공유 암호에 한글이나 띄어쓰기가 있어서 보낼 수 없어요. 영문·숫자로 바꿔 주세요.")
         self.app = (h.get("app") or "").strip()
+        if self.app in RESERVED_APPS:
+            raise TaskError("앱 이름이 체리톡 것과 같아요. 앱에서 설정을 한 번 저장해 주세요.")
         self.home = f"{self.app}:bomin"
         self.me = f"{self.app}:me"
         homes = h.get("homes") or {}
@@ -1092,7 +1096,13 @@ def make_pfp(cfg, hp):
 def task_hompy(force_post=False):
     cfg = load_config()
     h = cfg["hompy"]
-    if not h.get("enabled") or not (h.get("space") or "").strip() or not (h.get("app") or "").strip():
+    app = (h.get("app") or "").strip()
+    if app and (not re.fullmatch(r"[a-z][a-z0-9_-]{2,31}", app) or app in RESERVED_APPS):
+        print(f"앱 이름({app})이 우리만의 이름이 아니에요. 앱에서 설정을 한 번 저장하면 새 이름이 생겨요. 끝.")
+        if force_post:
+            raise TaskError("앱에서 설정을 한 번 저장한 뒤 다시 해 주세요 (앱 이름 새로 만들기).")
+        return
+    if not h.get("enabled") or not (h.get("space") or "").strip() or not app:
         print("미니홈피가 꺼져 있거나 공유 암호·앱 이름이 없어요. 끝.")
         if force_post:
             raise TaskError("설정에서 미니홈피를 켜고 공유 암호를 넣은 뒤 저장해 주세요.")
