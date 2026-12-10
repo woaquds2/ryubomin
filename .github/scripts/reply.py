@@ -47,7 +47,9 @@ SB_KEY = "sb_publishable_EP9sLwdQilOYFyFy5hAs1Q_ssqNMW3z"
 
 DEFAULT_HOMPY = {
     "enabled": False, "space": "", "app": "", "addr": "bomin", "intro": "", "nick": "", "mood": "",
+    "birth": "", "theme": "", "skin": "", "point": "", "cover": "",
     "posts_per_day": 2, "active_start": 10, "active_end": 24, "reply_enabled": True, "avatar_url": "",
+    "auto_accept": True, "feed_comment": True,
 }
 DEFAULT_CONFIG = {
     "character_name": "류보민",
@@ -72,7 +74,8 @@ NEG_BASE = ("nsfw, nude, lowres, bad anatomy, bad hands, missing fingers, extra 
 PHOTO = re.compile(r"\(\s*사진\s*[:：]\s*(.+?)\s*\)")
 WEEKDAYS = "월화수목금토일"
 EMPTY_CHAT = {"messages": [], "summary": "", "summary_until": None}
-EMPTY_HOMPY = {"posts": {}, "requests": {}, "replied_comments": [], "replied_guest": [], "post_log": []}
+EMPTY_HOMPY = {"posts": {}, "requests": {}, "replied_comments": [], "replied_guest": [], "post_log": [],
+               "commented_posts": []}
 
 
 class TaskError(Exception):
@@ -168,11 +171,13 @@ def zone(cfg):
         return ZoneInfo("Asia/Seoul")
 
 
-def now_label(cfg):
+def now_label(cfg, year=None):
     n = datetime.now(zone(cfg))
     ampm = "오전" if n.hour < 12 else "오후"
     h = n.hour % 12 or 12
-    return f"{n.year}년 {n.month}월 {n.day}일 ({WEEKDAYS[n.weekday()]}) {ampm} {h}:{n.minute:02d}"
+    y = year or n.year
+    wd = "" if year else f" ({WEEKDAYS[n.weekday()]})"
+    return f"{y}년 {n.month}월 {n.day}일{wd} {ampm} {h}:{n.minute:02d}"
 
 
 def iso_now(offset_ms=0):
@@ -221,7 +226,7 @@ def ask_one(cfg, system, prompt, max_tokens=600):
 
 
 # ================= 프롬프트 =================
-def persona(cfg, summary=""):
+def persona(cfg, summary="", hompy=False):
     char, user = cfg["character_name"], cfg["user_name"]
     parts = [f"너는 '{char}'(이)다. '{user}'와 메신저로 이야기하는 사이다."]
     if cfg.get("prompt", "").strip():
@@ -230,7 +235,12 @@ def persona(cfg, summary=""):
         parts.append("[말투 예시]\n" + cfg["style_examples"].strip())
     if summary.strip():
         parts.append("[지금까지 있었던 일 (기억)]\n" + summary.strip())
-    parts.append("[현재 시각]\n" + now_label(cfg))
+    if hompy:
+        parts.append("[현재 시각]\n" + now_label(cfg, year=2004))
+        parts.append("[미니홈피 배경]\n미니홈피는 2004년이 배경이다. 2004년 대학생이 싸이월드에 쓰듯 쓴다. "
+                     "스마트폰, 카톡, SNS, 요즘 유행어처럼 2004년 이후의 것은 꺼내지 않는다.")
+    else:
+        parts.append("[현재 시각]\n" + now_label(cfg))
     return "\n\n".join(parts)
 
 
@@ -424,6 +434,12 @@ class Hompy:
             except urllib.error.HTTPError as e:
                 last = f"{e.code}: {e.read().decode('utf-8', 'replace')[:200]}"
         raise TaskError(f"사진 올리기 실패 {last}")
+
+
+def clean_comment(text):
+    text = " ".join((text or "").split())
+    text = re.sub(r"^(@\S+\s*)+", "", text).strip().strip('"').strip()
+    return text
 
 
 def q(v):
@@ -646,7 +662,7 @@ def write_post(cfg, hp, hompy):
     past = "\n".join("- " + (p.get("caption") or "").replace("\n", " / ") for p in mine) or "(없음)"
     photo_rule = ("사진을 같이 올릴 거면 photo에 무엇을 찍은 사진인지 한 줄로, 사진 없이 글만이면 빈칸."
                   if nai_ready(cfg) else "photo는 사진 설명 한 줄(사진은 없이 설명만 올라감), 없어도 됨.")
-    prompt = f"""지금 너의 미니홈피 사진첩에 글을 하나 올린다. 싸이월드 감성으로, 지금 시각과 요즘 있었던 일에 어울리게.
+    prompt = f"""지금 너의 미니홈피 사진첩에 글을 하나 올린다. 2004년 대학생 싸이월드 감성으로, 지금 시각과 요즘 있었던 일에 어울리게.
 
 [최근 {user}와의 대화]
 {convo}
@@ -661,7 +677,7 @@ def write_post(cfg, hp, hompy):
 - 노출이나 성적인 내용은 쓰지 않는다.
 
 JSON 하나만 출력: {{"caption": "...", "photo": "..."}}"""
-    data = parse_json(ask_one(cfg, persona(cfg, chat.get("summary", "")), prompt, max_tokens=700))
+    data = parse_json(ask_one(cfg, persona(cfg, chat.get("summary", ""), hompy=True), prompt, max_tokens=700))
     caption = (data.get("caption") or "").strip()
     photo = (data.get("photo") or "").strip()
     if not caption:
@@ -718,8 +734,8 @@ def reply_comments(cfg, hp, replied, limit=3):
         prompt = (f"네 미니홈피 사진첩 글:\n{post.get('caption', '')}\n\n"
                   f"이 글의 다른 댓글:\n{thread or '(없음)'}\n\n"
                   f"{c.get('who_name') or '누군가'}가 단 댓글: {c.get('text', '')}\n\n"
-                  "이 댓글에 짧은 답글을 한 줄로 단다. 답글 내용만 출력.")
-        text = " ".join(ask_one(cfg, persona(cfg), prompt, max_tokens=200).split())
+                  "이 댓글에 짧은 답글을 한 줄로 단다. 앞에 @이름은 붙이지 않는다. 답글 내용만 출력.")
+        text = clean_comment(ask_one(cfg, persona(cfg, hompy=True), prompt, max_tokens=200))
         if not text:
             continue
         hp.req("POST", "ig_comments", {
@@ -743,13 +759,63 @@ def reply_guestbook(cfg, hp, replied, limit=3):
             continue
         prompt = (f"{g.get('author_name') or '누군가'}가 네 미니홈피 방명록에 글을 남겼다:\n{g['body']}\n\n"
                   "홈피 주인으로서 짧은 답글을 1~2줄로 단다. 답글 내용만 출력.")
-        text = ask_one(cfg, persona(cfg), prompt, max_tokens=250).strip()
+        text = ask_one(cfg, persona(cfg, hompy=True), prompt, max_tokens=250).strip()
         if not text:
             continue
         hp.req("PATCH", f"ig_guest?id=eq.{q(g['id'])}", {"reply": text, "reply_at": iso_now()},
                prefer="return=minimal")
         done.append(g["id"])
         print("방명록 답글 달았어요")
+    return done
+
+
+def accept_requests(cfg, hp):
+    """보민에게 온 일촌 신청을 알아서 받는다."""
+    rows = hp.req("GET", f"ig_friends?select=*&to_home=eq.{q(hp.home)}&status=eq.wait") or []
+    nick = (cfg["hompy"].get("nick") or "").strip()
+    for f in rows:
+        hp.req("PATCH", f"ig_friends?id=eq.{q(f['id'])}",
+               {"status": "ok", "to_nick": nick, "to_name": hp.name}, prefer="return=minimal")
+        print("일촌 신청 받았어요:", f.get("from_name") or f.get("from_home"))
+    return len(rows)
+
+
+def comment_friend_posts(cfg, hp, done_ids, limit=2):
+    """일촌 새 글에 가끔 공감 + 댓글."""
+    me = hp.home
+    fin = hp.req("GET", f"ig_friends?select=*&to_home=eq.{q(me)}&status=eq.ok") or []
+    fout = hp.req("GET", f"ig_friends?select=*&from_home=eq.{q(me)}&status=eq.ok") or []
+    friends = {f["from_home"] for f in fin} | {f["to_home"] for f in fout}
+    if not friends:
+        return []
+    posts = hp.req("GET", f"ig_posts?select=*&app=neq.{q(hp.app)}&order=at.desc&limit=30") or []
+    cutoff = datetime.now(timezone.utc) - timedelta(days=2)
+    fresh = []
+    for p in posts:
+        if p.get("author") not in friends or p["id"] in done_ids:
+            continue
+        try:
+            if datetime.fromisoformat((p.get("at") or "").replace("Z", "+00:00")) < cutoff:
+                continue
+        except ValueError:
+            continue
+        fresh.append(p)
+    done = []
+    for p in fresh[:limit]:
+        photo = f"\n(사진: {p['descr']})" if p.get("descr") else ("\n(사진 있음)" if p.get("img_url") else "")
+        prompt = (f"일촌 {p.get('author_name') or ''}이(가) 미니홈피 사진첩에 올린 글:\n{p.get('caption', '')}{photo}\n\n"
+                  "이 글에 댓글을 한 줄로 단다. 앞에 @이름은 붙이지 않는다. 댓글 내용만 출력.")
+        text = clean_comment(ask_one(cfg, persona(cfg, hompy=True), prompt, max_tokens=200))
+        if not text:
+            continue
+        hp.req("POST", "ig_likes", {"post_id": p["id"], "space": hp.space, "who": me, "who_name": hp.name},
+               prefer="resolution=ignore-duplicates,return=minimal")
+        hp.req("POST", "ig_comments", {
+            "id": f"{hp.app}_c{new_id(10)}", "space": hp.space, "post_id": p["id"],
+            "who": me, "who_name": hp.name, "avatar_url": hp.avatar, "text": text, "to_id": None,
+        }, prefer="return=minimal")
+        done.append(p["id"])
+        print("일촌 새 글에 댓글 달았어요")
     return done
 
 
@@ -763,7 +829,13 @@ def task_hompy(force_post=False):
         return
     hp = Hompy(cfg)
     hompy = load_hompy()
-    new_post, c_done, g_done, errors = None, [], [], []
+    new_post, c_done, g_done, f_done, errors = None, [], [], [], []
+
+    if h.get("auto_accept"):
+        try:
+            accept_requests(cfg, hp)
+        except TaskError as e:
+            errors.append(str(e))
 
     if force_post or due_to_post(cfg, hompy):
         try:
@@ -776,8 +848,13 @@ def task_hompy(force_post=False):
                 bucket.extend(fn(cfg, hp, set(hompy.get(key, []))))
             except TaskError as e:
                 errors.append(str(e))
+    if h.get("feed_comment"):
+        try:
+            f_done = comment_friend_posts(cfg, hp, set(hompy.get("commented_posts", [])))
+        except TaskError as e:
+            errors.append(str(e))
 
-    if new_post or c_done or g_done:
+    if new_post or c_done or g_done or f_done:
         def apply():
             x = load_hompy()
             if new_post:
@@ -786,6 +863,7 @@ def task_hompy(force_post=False):
                 x["post_log"] = (x.get("post_log", []) + [at])[-50:]
             x["replied_comments"] = (x.get("replied_comments", []) + c_done)[-500:]
             x["replied_guest"] = (x.get("replied_guest", []) + g_done)[-500:]
+            x["commented_posts"] = (x.get("commented_posts", []) + f_done)[-500:]
             save(HOMPY_PATH, x)
             return True
         commit(apply, "hompy: update")
