@@ -364,6 +364,17 @@ function paint(root, h) {
   return cc;
 }
 
+const KWM = '<div class="kwm" aria-hidden="true">'
+  + '<div class="kwmh"><span class="kws">2004年 春号 <small>vol.52</small></span><span class="kwxs">定価 本体480円＋税 ・ 永久保存版</span>'
+  + '<span class="kwxl">ミニホムピィ</span><span class="kwtag">限定</span><span class="kwkan">春</span></div>'
+  + '<img class="k k1" src="cy/kw/kw-rainbow.png" alt=""><img class="k k2" src="cy/kw/kw-clover-bud.png" alt="">'
+  + '<img class="k k3" src="cy/kw/kw-stamp.png" alt=""><img class="k k4" src="cy/kw/kw-chick.png" alt="">'
+  + '<img class="k k5" src="cy/kw/kw-flower-pink.png" alt=""><img class="k k6" src="cy/kw/kw-clover4.png" alt="">'
+  + '<img class="k k7" src="cy/kw/kw-heart-red.png" alt=""><img class="k k8" src="cy/kw/kw-banana.png" alt="">'
+  + '<div class="kwft"><span class="kwxs">きょうも</span><span class="kwl">ハッピー♪</span>'
+  + '<img class="k kc" src="cy/kw/kw-checker.png" alt=""><img class="k kcat" src="cy/kw/kw-whitecat.png" alt="">'
+  + '<img class="k kfl" src="cy/kw/kw-flower-big.png" alt=""><img class="k kor" src="cy/kw/kw-orange-slice.png" alt="">'
+  + '<img class="k kcf" src="cy/kw/kw-cat-face1.png" alt=""><img class="k kcl" src="cy/kw/kw-clover-big.png" alt=""></div></div>';
 function renderMobile(L, ppl) {
   const who = S.who, own = ours(who), tabs = tabsFor(who), td = todayCount(who), inf = info(who), posts = postsBy(who);
   const ttl = inf.title || nm(who) + '의 미니홈피';
@@ -419,6 +430,8 @@ function renderMobile(L, ppl) {
   h += '</div></div>';
   L.innerHTML = h;
   const root = $q('.cy2', L), cc = paint(root, who);
+  const kwOn = themeOf(who) === 'kitsch'; root.classList.toggle('kw', kwOn); L.classList.toggle('kwbg', kwOn);
+  if (kwOn) { kwFonts(); root.insertAdjacentHTML('afterbegin', KWM); }
   L.style.background = cc.skin || '';
   const dk = /^#[0-9a-f]{6}$/i.test(cc.skin || '') && (() => { const x = cc.skin; return (parseInt(x.substr(1, 2), 16) * 299 + parseInt(x.substr(3, 2), 16) * 587 + parseInt(x.substr(5, 2), 16) * 114) / 1000 < 110; })();
   root.classList.toggle('dark', !!dk);
@@ -834,7 +847,7 @@ function editHome(h) {
   $q('[data-ok]', w).onclick = async () => {
     const addr = v('igeAddr').value.trim().toLowerCase().replace(/^@/, '');
     if (addr && !/^[a-z0-9]+$/.test(addr)) { toast('홈피 주소는 영문 소문자와 숫자로만 써 주세요'); return; }
-    const patch = { name: v('igeName').value.trim(), title: v('igeTitle').value.trim(), intro: v('igeIntro').value.trim(), sex: sx || '-', birth: v('igeBirth').value.trim(), nick: v('igeNick').value.trim(), addr, theme: th === 'goth' ? 'goth' : '', skin: cs.skin, point: cs.point, cover: cs.cover };
+    const patch = { name: v('igeName').value.trim(), title: v('igeTitle').value.trim(), intro: v('igeIntro').value.trim(), sex: sx || '-', birth: v('igeBirth').value.trim(), nick: v('igeNick').value.trim(), addr, theme: th, skin: cs.skin, point: cs.point, cover: cs.cover };
     if (isB) patch.lines = v('igeLines').value.trim();
     $q('[data-ok]', w).disabled = true;
     try {
