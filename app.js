@@ -690,6 +690,7 @@ async function saveSettings() {
     reply_enabled: $('set-hompy-reply').checked,
   };
   if (patch.hompy.enabled && !patch.hompy.space) { setStatus('settings-status', '미니홈피를 쓰려면 공유 암호를 넣어 주세요.', true); return; }
+  if (patch.hompy.space && !spaceOk(patch.hompy.space)) { setStatus('settings-status', SPACE_MSG, true); return; }
 
   $('save-settings').disabled = true;
   setStatus('settings-status', '저장하는 중…');
@@ -701,12 +702,15 @@ async function saveSettings() {
         if (!patch.hompy.app) { await ensureAppName(); patch.hompy.app = state.config.hompy.app; }
         const avatarChanged = patch.avatar !== state.config.avatar || patch.hompy.space !== old.space;
         patch.hompy.avatar_url = await pushHome({ ...state.config, ...patch }, avatarChanged, patch.hompy.mood !== old.mood);
-      } catch (e) { homeError = e.message; }
+      } catch (e) {
+        homeError = e.message;
+        if (e.avatarUrl !== undefined) { patch.hompy.avatar_url = e.avatarUrl; homeError = '홈 정보는 올렸지만 ' + e.message; }
+      }
     }
     state.config = await updateFile(CONFIG_PATH, DEFAULT_CONFIG, (c) => mergeConfig({ ...c, ...patch }), 'config: update');
     renderHeader();
     renderMessages();
-    if (homeError) { setStatus('settings-status', '설정은 저장했지만 홈피 정보를 못 올렸어요. ' + homeError, true); return; }
+    if (homeError) { setStatus('settings-status', '설정은 저장했어요. ' + homeError, true); return; }
     show('chat');
     toast('저장했어요');
   } catch (e) {
@@ -857,8 +861,13 @@ async function redrawChat(m, prompt) {
 const homeId = () => state.config.hompy.app + ':bomin';
 const enc = encodeURIComponent;
 
+// 공유 암호는 요청 헤더와 사진 주소에 들어가서 영문·숫자·일부 기호만 쓸 수 있다
+const SPACE_MSG = '공유 암호에 한글이나 띄어쓰기가 있으면 보낼 수 없어요. 영문·숫자(기호는 ! @ - _ . 정도)로 된 암호로 체리톡 주인과 맞춰 주세요.';
+const spaceOk = (v) => /^[A-Za-z0-9!@$&'()*+,;=:._-]+$/.test(v);
+
 async function sb(path, { method = 'GET', body, prefer } = {}) {
   const h = state.config.hompy;
+  if (!spaceOk(h.space)) throw new Error(SPACE_MSG);
   const headers = { apikey: SB_KEY, 'x-space': h.space, 'x-app': h.app, 'Content-Type': 'application/json' };
   if (prefer) headers.Prefer = prefer;
   const res = await fetch(SB_URL + '/rest/v1/' + path, {
@@ -869,15 +878,36 @@ async function sb(path, { method = 'GET', body, prefer } = {}) {
   return text ? JSON.parse(text) : null;
 }
 
+// 사진 올리기. 설명서의 헤더로 먼저 해 보고, 막히면 공유 암호·앱 이름 헤더와 인증 헤더를 더해 다시 해 본다.
 async function sbUpload(cfgHompy, name, blob) {
+  if (!spaceOk(cfgHompy.space)) throw new Error(SPACE_MSG);
   const sp = enc(cfgHompy.space);
-  const res = await fetch(`${SB_URL}/storage/v1/object/ig/${sp}/${name}`, {
-    method: 'POST',
-    headers: { apikey: SB_KEY, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' },
-    body: blob,
-  });
-  if (!res.ok) throw new Error('프사 올리기 실패 ' + res.status);
-  return `${SB_URL}/storage/v1/object/public/ig/${sp}/${name}`;
+  const url = `${SB_URL}/storage/v1/object/ig/${sp}/${name}`;
+  const base = { apikey: SB_KEY, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' };
+  const tries = [
+    base,
+    { ...base, 'x-space': cfgHompy.space, 'x-app': cfgHompy.app },
+    { ...base, 'x-space': cfgHompy.space, 'x-app': cfgHompy.app, Authorization: 'Bearer ' + SB_KEY },
+  ];
+  let last = '';
+  for (const headers of tries) {
+    try {
+      const res = await fetch(url, { method: 'POST', headers, body: blob });
+      if (res.ok) return `${SB_URL}/storage/v1/object/public/ig/${sp}/${name}`;
+      last = res.status + ' ' + uploadReason(await res.text());
+    } catch (e) {
+      last = '연결 실패 (' + e.message + ')';
+    }
+  }
+  throw new Error('프사 올리기 실패 ' + last);
+}
+
+function uploadReason(text) {
+  let msg = text;
+  try { const j = JSON.parse(text); msg = [j.statusCode, j.error, j.message].filter(Boolean).join(' / '); } catch {}
+  if (/invalid key/i.test(msg)) msg += ' → 공유 암호에 한글·띄어쓰기·특수문자가 있으면 사진 주소로 못 써요.';
+  else if (/row-level security|unauthorized|403/i.test(msg)) msg += ' → 저장소가 쓰기를 막았어요. 공유 암호가 체리톡과 같은지 확인하세요.';
+  return msg.slice(0, 220);
 }
 
 function dataURLToBlob(url) {
@@ -890,8 +920,13 @@ function dataURLToBlob(url) {
 async function pushHome(cfg, avatarChanged, moodChanged) {
   const h = cfg.hompy;
   let avatarUrl = h.avatar_url || '';
+  let avatarError = null;
   if (avatarChanged || (!avatarUrl && cfg.avatar)) {
-    avatarUrl = cfg.avatar ? await sbUpload(h, `${h.app}_bomin_avatar_${Date.now()}.jpg`, dataURLToBlob(cfg.avatar)) : '';
+    try {
+      avatarUrl = cfg.avatar ? await sbUpload(h, `${h.app}_bomin_avatar_${Date.now()}.jpg`, dataURLToBlob(cfg.avatar)) : '';
+    } catch (e) {
+      avatarError = e;   // 프사가 실패해도 홈 정보는 올린다 (예전 프사 그대로)
+    }
   }
   const prevApp = state.config.hompy.app, prevSpace = state.config.hompy.space;
   state.config.hompy.app = h.app; state.config.hompy.space = h.space;   // 새 값으로 요청
@@ -906,6 +941,7 @@ async function pushHome(cfg, avatarChanged, moodChanged) {
   } finally {
     state.config.hompy.app = prevApp; state.config.hompy.space = prevSpace;
   }
+  if (avatarError) { avatarError.avatarUrl = avatarUrl; throw avatarError; }
   return avatarUrl;
 }
 
