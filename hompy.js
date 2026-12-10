@@ -174,6 +174,8 @@ function reason(status, text) {
   const m = text.match(/table '(?:public\.)?(\w+)'/);
   if (/PGRST205/.test(text) && m) return `체리톡 서버에 '${m[1]}' 표가 아직 없어요. 체리톡 주인에게 서버 SQL(hompy-all.sql)을 돌려 달라고 해 주세요.`;
   if (/row-level security/i.test(text)) return '서버가 막았어요 (권한). 공유 암호가 체리톡과 같은지 확인하세요.';
+  if (status === 409 && /from_home|to_home/.test(text)) return '같은 일촌신청 줄이 서버에 이미 있어요. 예전 공유 암호로 보낸 신청이 남아 있으면 지금 공간에서는 안 보여요. 체리톡 쪽에서 우리 홈피로 신청해 달라고 해 주세요.';
+  if (status === 409) return '서버에 같은 줄이 이미 있어요. 새로고침한 뒤 다시 해 주세요.';
   return '미니홈피 서버 오류 ' + status + (text ? ': ' + text.slice(0, 140) : '');
 }
 async function upload(name, blob) {
@@ -939,7 +941,7 @@ function friendsPage() {
   const outq = F.filter((f) => f.status === 'wait' && ours(f.from_home) && !pairOurs(f));
   const ok = F.filter((f) => f.status === 'ok' && !pairOurs(f));
   const rel = (mine, h) => F.some((f) => (f.from_home === mine && f.to_home === h) || (f.to_home === mine && f.from_home === h));
-  const cand = Object.keys(cy.homes).filter((h) => !ours(h) && (!rel(ME(), h) || !rel(BOMIN(), h)));
+  const cand = Object.keys(cy.homes).filter((h) => !ours(h) && !oldOurs(h) && (!rel(ME(), h) || !rel(BOMIN(), h)));
   const row = (h, name, sub, btns) => `<div class="frr">${avHTML(h)}<div class="frn"><b>${esc(name)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>${btns}</div>`;
   const whose = (mine) => (mine === BOMIN() ? '보민' : '나희');
   const panel = document.createElement('div'); panel.className = 'modal-panel frpanel';
@@ -958,8 +960,9 @@ function friendsPage() {
   $q('.fradd', panel).onsubmit = (e) => {
     e.preventDefault();
     const v = $q('.fradd input', panel).value.trim().replace(/^@/, '').toLowerCase(); if (!v) return;
-    const hit = Object.keys(cy.homes).find((h) => !ours(h) && ((cy.homes[h].addr || '').toLowerCase() === v || h.toLowerCase() === v || h.split(':')[1] === v));
-    if (!hit) { toast('그 주소의 홈피를 못 찾았어요'); return; }
+    const others = Object.keys(cy.homes).filter((h) => !ours(h) && !oldOurs(h));
+    const hit = others.find((h) => { const r = cy.homes[h], id = h.toLowerCase(); return (r.addr || '').toLowerCase() === v || id === v || id.split(':')[1] === v || (r.name || '').toLowerCase() === v; });
+    if (!hit) { toast(others.length ? `그 주소의 홈피를 못 찾았어요 (같은 공간 홈피 ${others.length}개). 아래 '같은 공간의 홈피'에서 골라도 돼요.` : '같은 공간에 다른 홈피가 하나도 없어요. 공유 암호가 체리톡과 같은지 확인해 주세요.', 4500); return; }
     request(hit);
   };
   panel.onclick = async (e) => {
@@ -981,7 +984,7 @@ function friendsPage() {
     const send = async (from) => {
       const back = F.find((f) => f.from_home === target && f.to_home === from && f.status === 'wait');
       try {
-        if (back) { await sb(`ig_friends?id=eq.${enc(back.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: { status: 'ok', to_nick: info(from).nick, to_name: nm(from) } }); toast('상대가 먼저 신청해서 수락했어요'); }
+        if (back) { await sb(`ig_friends?id=eq.${enc(back.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: { status: 'ok', to_nick: info(from).nick, to_name: nm(from) }, app: back.to_app || APP() }); toast('상대가 먼저 신청해서 수락했어요'); }
         else {
           const nick = await promptModal(`${r.name || target}님에게 일촌신청`, info(from).nick || '', { rows: 1, okLabel: '신청', hint: `${whose(from)} 쪽 일촌명` });
           if (nick == null) return;
