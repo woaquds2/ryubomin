@@ -1,5 +1,5 @@
 name: reply
-run-name: reply ${{ inputs.request_id }}
+run-name: ${{ inputs.task || 'hompy' }} ${{ inputs.request_id }}
 
 on:
   workflow_dispatch:
@@ -8,19 +8,30 @@ on:
         description: "앱이 작업을 찾기 위한 표시"
         required: false
         default: ""
+      task:
+        description: "reply / redraw / post / hompy"
+        required: false
+        default: "reply"
+      target:
+        description: "다시 그릴 대상 (chat:id 또는 post:id)"
+        required: false
+        default: ""
+  schedule:
+    # 매시 17분에 미니홈피 확인 (올릴 시간이면 글 올리기, 댓글·방명록 답글)
+    - cron: "17 * * * *"
 
 permissions:
   contents: write
 
-# 답장 작업은 한 번에 하나씩만
+# 대화 답장끼리, 미니홈피 작업끼리 한 번에 하나씩. 다시 그리기는 각자 따로.
 concurrency:
-  group: reply
+  group: ${{ (inputs.task == 'redraw' && format('redraw-{0}', inputs.request_id)) || (inputs.task == 'reply' && 'chat') || 'hompy' }}
   cancel-in-progress: false
 
 jobs:
-  reply:
+  run:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: 대화 데이터 받아오기 (data 브랜치)
         uses: actions/checkout@v4
@@ -39,12 +50,15 @@ jobs:
           python-version: "3.12"
 
       - name: 라이브러리 설치
-        run: pip install --quiet cryptography
+        run: pip install --quiet cryptography pillow
 
-      - name: 답장 만들기
+      - name: 작업 실행
         working-directory: repo
         env:
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
           VAULT_KEY: ${{ secrets.VAULT_KEY }}
+          NAI_TOKEN: ${{ secrets.NAI_TOKEN }}
           DATA_BRANCH: data
+          TASK: ${{ inputs.task || 'hompy' }}
+          TARGET: ${{ inputs.target }}
         run: python ../code/.github/scripts/reply.py
