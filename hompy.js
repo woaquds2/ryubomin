@@ -975,5 +975,5 @@ function bind() {
 document.addEventListener('DOMContentLoaded', bind);
 if (document.readyState !== 'loading') bind();
 
-window.Cy = { open, reload, back, syncAll, render, setBominAvatar };
+window.Cy = { toChat: () => show('chat'), open, reload, back, syncAll, render, setBominAvatar };
 })();

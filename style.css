@@ -96,7 +96,7 @@ label {
   color: var(--ink);
   margin-bottom: 14px;
 }
-label input, label textarea {
+label input, label textarea, .naic input, .naic textarea {
   font-weight: 400;
   border: 1.5px solid var(--line);
   border-radius: 12px;
@@ -105,8 +105,8 @@ label input, label textarea {
   outline: none;
   width: 100%;
 }
-label input:focus, label textarea:focus { border-color: var(--accent); }
-label textarea { resize: vertical; line-height: 1.5; }
+label input:focus, label textarea:focus, .naic input:focus, .naic textarea:focus { border-color: var(--accent); }
+label textarea, .naic textarea { resize: vertical; line-height: 1.5; }
 
 .avatar {
   border-radius: 38%;
@@ -625,3 +625,44 @@ label.check input { accent-color: var(--accent); }
 .post { border-top: 1.5px dashed #dbe9bd; }
 
 .toast { background: rgba(63, 74, 40, .92); }
+
+/* 일촌 · 새 글 · 일촌평 */
+.addr-box { display: flex; gap: 8px; margin: 10px 0 6px; }
+.addr-box input {
+  flex: 1; min-width: 0; border: 2px solid #dbe9bd; border-radius: 12px;
+  padding: 9px 12px; background: #fff; outline: none;
+}
+.addr-box input:focus { border-color: var(--accent); }
+.sub-title { font-size: 13px; font-weight: 700; color: #5d6849; margin: 12px 0 2px; }
+.post-author { display: flex; align-items: center; gap: 6px; font-size: 14px; padding: 4px 0; }
+.avatar.mini { width: 26px; height: 26px; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(90,110,50,.2); }
+.post-meta-row { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
+.post-meta-row .post-meta { margin-top: 0; }
+.like-btn {
+  border: 2px solid #f6d3ae; background: #fff; color: var(--pink);
+  border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 700;
+}
+.like-btn.on { background: var(--pink); color: #fff; border-color: var(--pink); }
+.ilchon { font-size: 14px; line-height: 1.6; padding: 3px 0; }
+.group > .ilchon:last-child { margin-bottom: 12px; }
+select {
+  font: inherit; font-size: 16px; color: var(--ink);
+  border: 2px solid #dbe9bd; border-radius: 12px; padding: 10px 12px; background: #fff; width: 100%;
+}
+.colors { display: grid; grid-template-columns: 1fr; gap: 0; }
+.color-row { display: flex; gap: 8px; align-items: center; }
+.color-row input[type=text] { flex: 1; }
+.color-row input[type=color] {
+  width: 46px; height: 44px; padding: 3px; border: 2px solid #dbe9bd; border-radius: 12px; background: #fff; flex: none;
+}
+.post-author .hint { margin: 0; }
+
+/* 그림 설정: 캐릭터 태그 목록 */
+.naic-wrap { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; }
+.naic-head { font-size: 14px; font-weight: 600; }
+.naic { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1.5px dashed var(--line); border-radius: 14px; background: rgba(255,255,255,.6); }
+.naic-top { display: flex; gap: 6px; align-items: center; }
+.naic-top .naic-n { flex: 1; min-width: 0; }
+.naic-x { flex: none; font-size: 13px; color: var(--danger, #d0546a); padding: 6px 10px; border-radius: 10px; border: 1px solid currentColor; background: #fff; }
+.naic .naic-t { width: 100%; box-sizing: border-box; }
+#add-nai-char { align-self: flex-start; }

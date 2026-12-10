@@ -26,6 +26,7 @@ const DEFAULT_CONFIG = {
   nai_enabled: false,
   nai_style: 'masterpiece, best quality',
   nai_char: '',
+  nai_chars: [],
   nai_negative: '',
   hompy: DEFAULT_HOMPY,
   character_name: '류보민',
@@ -74,6 +75,30 @@ async function ensureAppName() {
     if (!m.hompy.app) m.hompy.app = name;   // 다른 기기가 먼저 만들었으면 그걸 쓴다
     return m;
   }, 'config: app name');
+}
+
+/* 그림: 이름 붙은 캐릭터 태그 */
+function naiCharRow(c) {
+  const d = document.createElement('div');
+  d.className = 'naic';
+  d.innerHTML = '<div class="naic-top"><input class="naic-n" type="text" maxlength="20" placeholder="이름 (예: 차나희)"><button type="button" class="naic-x" aria-label="이 캐릭터 태그 지우기">지우기</button></div>'
+    + '<textarea class="naic-t" rows="3" autocapitalize="off" spellcheck="false" placeholder="머리, 눈, 체형, 평소 옷 (표정은 빼기)"></textarea>';
+  d.querySelector('.naic-n').value = c.name || '';
+  d.querySelector('.naic-t').value = c.tags || '';
+  d.querySelector('.naic-x').onclick = () => { if (!d.querySelector('.naic-t').value.trim() || confirm('이 캐릭터 태그를 지울까요?')) d.remove(); };
+  return d;
+}
+function renderNaiChars(c) {
+  let list = (c.nai_chars || []).filter((x) => x && (x.name || x.tags));
+  if (!list.length) list = [{ name: c.character_name || '', tags: c.nai_char || '' }];
+  const box = $('set-nai-chars');
+  box.innerHTML = '';
+  list.forEach((x) => box.appendChild(naiCharRow(x)));
+}
+function readNaiChars() {
+  return [...document.querySelectorAll('#set-nai-chars .naic')]
+    .map((d) => ({ name: d.querySelector('.naic-n').value.trim(), tags: d.querySelector('.naic-t').value.trim() }))
+    .filter((x) => x.name || x.tags);
 }
 
 function mergeConfig(data) {
@@ -156,7 +181,15 @@ async function gh(path, opts = {}) {
     'X-GitHub-Api-Version': '2022-11-28',
   };
   if (opts.body) headers['Content-Type'] = 'application/json';
-  const res = await fetch('https://api.github.com' + path, { ...opts, headers, cache: 'no-store' });
+  const isGet = !opts.method || opts.method === 'GET';
+  let res;
+  for (let i = 0; ; i++) {
+    try { res = await fetch('https://api.github.com' + path, { ...opts, headers, cache: 'no-store' }); break; }
+    catch (e) {
+      if (!isGet || i >= 3) { const er = new Error('인터넷 연결이 잠깐 끊겼어요. 다시 시도해 주세요.'); er.net = true; throw er; }
+      await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+    }
+  }
   if (res.status === 204) return null;
   let data = null;
   const text = await res.text();
@@ -484,6 +517,7 @@ async function refresh() {
   refreshing = true;
   try {
     await Promise.all([loadConfig(), loadChat()]);
+    if (!lastIsUnanswered()) state.replyError = '';
     await ensureAppName();
     renderHeader();
     renderMessages();
@@ -575,7 +609,7 @@ async function findRun(requestId) {
   const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) {
     await sleep(2500);
-    const res = await gh(repoPath('/actions/workflows/' + WORKFLOW + '/runs?event=workflow_dispatch&per_page=20'));
+    let res; try { res = await gh(repoPath('/actions/workflows/' + WORKFLOW + '/runs?event=workflow_dispatch&per_page=20')); } catch (e) { if (e.net) continue; throw e; }
     const run = (res.workflow_runs || []).find((r) => (r.display_title || r.name || '').includes(requestId));
     if (run) return run.id;
   }
@@ -585,7 +619,7 @@ async function findRun(requestId) {
 async function waitForRun(runId) {
   const deadline = Date.now() + 5 * 60_000;
   while (Date.now() < deadline) {
-    const run = await gh(repoPath('/actions/runs/' + runId));
+    let run; try { run = await gh(repoPath('/actions/runs/' + runId)); } catch (e) { if (e.net) { await sleep(3000); continue; } throw e; }
     if (run.status === 'completed') return run;
     await sleep(3000);
   }
@@ -634,7 +668,7 @@ function openSettings() {
   $('set-model').value = c.model;
   $('set-nai-enabled').checked = !!c.nai_enabled;
   $('set-nai-style').value = c.nai_style;
-  $('set-nai-char').value = c.nai_char;
+  renderNaiChars(c);
   $('set-nai-negative').value = c.nai_negative;
   const h = c.hompy;
   $('set-hompy-enabled').checked = !!h.enabled;
@@ -680,10 +714,12 @@ async function saveSettings() {
     model: $('set-model').value.trim() || DEFAULT_CONFIG.model,
     nai_enabled: $('set-nai-enabled').checked,
     nai_style: $('set-nai-style').value.trim(),
-    nai_char: $('set-nai-char').value.trim(),
+    nai_chars: readNaiChars(),
+    nai_char: '',
     nai_negative: $('set-nai-negative').value.trim(),
   };
   if (patch.summarize_after <= patch.recent_count) patch.summarize_after = patch.recent_count + 20;
+  { const cn = patch.character_name || state.config.character_name; const mine = patch.nai_chars.find((x) => x.name === cn) || patch.nai_chars[0]; patch.nai_char = mine ? mine.tags : ''; }
   const start = num('set-hompy-start', 0, 23, DEFAULT_HOMPY.active_start);
   const old = state.config.hompy;
   patch.hompy = {
@@ -929,15 +965,20 @@ function bind() {
     }
   });
   $('send-btn').addEventListener('click', () => { send(); input.focus(); });
-  $('retry-btn').onclick = () => {
+  $('retry-btn').onclick = async () => {
     state.replyError = '';
-    if (state.pending.length) flush(); else requestReply();
+    if (state.pending.length) { flush(); return; }
+    try { await loadChat(); } catch { /* 아래에서 다시 시도 */ }
+    if (!lastIsUnanswered()) { state.forceScroll = true; renderMessages(); return; }
+    requestReply();
   };
 
   $('open-settings').onclick = openSettings;
   $('open-hompy').onclick = () => Cy.open();
   $('close-hompy').onclick = () => Cy.back();
   $('reload-hompy').onclick = () => Cy.reload();
+  $('hompy-to-chat').onclick = () => Cy.toChat();
+  $('add-nai-char').onclick = () => { const r = naiCharRow({ name: '', tags: '' }); $('set-nai-chars').appendChild(r); r.querySelector('input').focus(); };
   $('viewer').onclick = () => { $('viewer').hidden = true; $('viewer-img').src = ''; };
   document.querySelectorAll('input[type=color][data-for]').forEach((c) => {
     c.addEventListener('input', () => { $(c.dataset.for).value = c.value; });
