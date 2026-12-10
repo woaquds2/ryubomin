@@ -1010,7 +1010,7 @@ async function loadHompy() {
           await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'PATCH', body: upd, prefer: 'return=minimal' });
           Object.assign(f, upd);
           toast(`${f.from_name || f.from_home}님과 일촌이 됐어요`);
-        } catch (e) { errs.friends = sbReason(e.message); }
+        } catch (e) { errs.accept = '일촌 신청 자동 수락 실패: ' + sbReason(e.message); }
       }
     }
     // 일촌인 홈피 글만
@@ -1151,6 +1151,7 @@ function renderFriends(d) {
     g.appendChild(el('p', 'status error left', d.errs.friends));
     return g;
   }
+  if ((d.errs || {}).accept) g.appendChild(el('p', 'status error left', d.errs.accept));
   const all = [...(d.fin || []), ...(d.fout || [])];
   const me = homeId();
   const other = (f) => f.from_home === me
@@ -1377,9 +1378,30 @@ async function requestByAddr(raw) {
   } catch (e) { toast(sbReason(e.message), 4500); }
 }
 
+// 보민과 그 홈피 사이의 일촌 줄 (서버에서 바로 확인)
+async function findRelation(targetId) {
+  const me = enc(homeId()), you = enc(targetId);
+  const [a, b] = await Promise.all([
+    sb(`ig_friends?select=*&from_home=eq.${me}&to_home=eq.${you}`),
+    sb(`ig_friends?select=*&from_home=eq.${you}&to_home=eq.${me}`),
+  ]);
+  const rows = [...(a || []), ...(b || [])];
+  return rows.find((f) => f.status === 'ok') || rows.find((f) => f.from_home === targetId) || rows[0] || null;
+}
+
 // target: ig_homes 한 줄 (id, app, name)
 async function requestFriend(target) {
   const h = state.config.hompy;
+  if (target.id === homeId()) { toast('보민 홈피예요'); return; }
+  let rel;
+  try { rel = await findRelation(target.id); } catch (e) { toast(sbReason(e.message), 5000); return; }
+  if (rel && rel.status === 'ok') { toast('이미 일촌이에요'); loadHompy(); return; }
+  if (rel && rel.from_home === target.id) {   // 상대가 먼저 신청함 → 그걸 수락
+    toast(`${target.name || target.id}님이 먼저 신청했어요. 수락할게요.`);
+    acceptFriend(rel);
+    return;
+  }
+  if (rel) { toast('이미 신청하고 기다리는 중이에요'); loadHompy(); return; }
   const nick = await promptModal(`${target.name || target.id}에게 일촌 신청`, h.nick || '', {
     rows: 1, okLabel: '신청', hint: '보민 쪽 일촌명을 적어 주세요. (상대가 보민을 부를 이름)',
   });
@@ -1411,7 +1433,7 @@ async function acceptFriend(f) {
     });
     toast('일촌이 됐어요');
     loadHompy();
-  } catch (e) { toast(e.message, 4500); }
+  } catch (e) { toast(sbReason(e.message), 5000); }
 }
 
 async function dropFriend(f, question) {
@@ -1419,7 +1441,7 @@ async function dropFriend(f, question) {
   try {
     await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'DELETE', prefer: 'return=minimal' });
     loadHompy();
-  } catch (e) { toast(e.message, 4500); }
+  } catch (e) { toast(sbReason(e.message), 5000); }
 }
 
 /* ========== 처음 설정 ========== */
