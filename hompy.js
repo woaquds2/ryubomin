@@ -49,7 +49,20 @@ function themeCfg(h) {
   const o = {}; ['theme', 'skin', 'point', 'cover'].forEach((k) => { if (src[k]) o[k] = src[k]; });
   return o;
 }
-const themeOf = (h) => { const t = themeCfg(h).theme; if (h === BOMIN() && t === 'goth') return 'app'; return t === 'goth' || t === 'kitsch' || t === 'app' ? t : (h === ME() ? 'kitsch' : 'app'); };
+const THEMES = ['app', 'goth', 'kitsch', 'navy'];
+const themeOf = (h) => { const t = themeCfg(h).theme; if (h === BOMIN() && t === 'goth') return 'navy'; return THEMES.includes(t) ? t : (h === ME() ? 'kitsch' : h === BOMIN() ? 'navy' : 'app'); };
+const NVICON = { home: '<svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/></svg>', user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>', cam: '<svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13" r="4"/></svg>', down: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>', star: '<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>', mark: '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-5-6 5z"/></svg>' };
+function nvDeco(who) {
+  const nmE = (info(who).addr || 'ryubomin').toUpperCase();
+  return '<div class="nvDeco" aria-hidden="true"><div class="nvtop">'
+    + `<div><a data-cytab="home">${NVICON.home}</a><a data-cytab="guest">${NVICON.user}</a><a data-cytab="photo">${NVICON.cam}</a></div>`
+    + '<div><i class="sq"></i><i class="sq"></i><i class="sq"></i></div><div>CHANNEL ACTIVITY</div><div><i class="sq"></i><i class="sq"></i><i class="sq"></i></div>'
+    + `<div>${NVICON.down}${NVICON.star}${NVICON.mark}</div></div>`
+    + '<div class="lbl">WELCOME TO THIS <u>PROFILE</u></div><div class="lineT"></div><div class="barL"></div><div class="barR"></div>'
+    + '<div class="vt">RYU<br>BO<br>MIN<br>·<br>19<br>80<br>·<br>09<br>01</div><div class="dots"><i></i><i></i></div>'
+    + '<div class="nvbot"><div class="r1"><span>#092052</span><span>B&amp;G</span><span>#F5F4F0</span></div>'
+    + `<div class="r2"><span>NEW VER</span><span class="f1">COLOR</span><span>${esc(nmE)}</span><span class="f2">PALETTE</span><span>2004</span></div></div></div>`;
+}
 const KWDECO = '<div class="kwDeco" aria-hidden="true"> <span class="jp xl" style="left:470px; top:0px">ミニホムピィ</span> <span class="jp m" style="left:722px; top:16px; transform:rotate(-4deg)">大特集!</span> <span class="jp kanji" style="left:792px; top:-6px">春</span> <span class="jp s" style="left:270px; top:4px">2004年 春号 <small>vol.52</small></span> <span class="jp xs" style="left:270px; top:22px">定価 本体480円＋税 ・ 永久保存版・スペシャル付録つき</span> <span class="jp tag" style="left:684px; top:16px; transform:rotate(-10deg)">限定</span> <span class="jp xs" style="left:706px; top:2px">★おともだちコンテスト★</span> <span class="jp xs" style="left:978px; top:396px">きょうも</span> <span class="jp l" style="left:1010px; top:384px; transform:rotate(-5deg)">ハッピー♪</span> <span class="jp slip" style="left:356px; bottom:3px; transform:rotate(-1.5deg)">税関告知書 <b>CUSTOMS DECLARATION</b> ｜ 品名 Description ｜ 重量 Weight (kg) ｜ 価格 Value ｜ 日本郵便 NIPPON</span> <img class="lo" src="cy/kw/kw-rainbow.png" style="left:-61px; top:13px; height:203px; transform:rotate(-62deg)" alt=""> <img class="hi wig w1" src="cy/kw/kw-clover-bud.png" style="left:98px; top:12px; height:54px" alt=""> <img class="hi" src="cy/kw/kw-clover4.png" style="left:196px; top:16px; height:54px; transform:rotate(-10deg)" alt=""> <img class="hi" src="cy/kw/kw-flower-pink.png" style="left:404px; top:-30px; height:48px" alt=""> <img class="hi" src="cy/kw/kw-flower-s1.png" style="left:701px; top:13px; height:32px" alt=""> <img class="hi" src="cy/kw/kw-star-yellow.png" style="left:253px; top:701px; height:25px" alt=""> <img class="hi" src="cy/kw/kw-clover4.png" style="left:285px; top:674px; height:51px" alt=""> <img class="hi" src="cy/kw/kw-clover-big.png" style="left:872px; top:-14px; height:52px" alt=""> <img class="hi" src="cy/kw/kw-heart-pink.png" style="left:944px; top:6px; height:26px" alt=""> <img class="hi" src="cy/kw/kw-chick.png" style="left:1030px; top:-22px; height:40px" alt=""> <img class="hi" src="cy/kw/kw-figure.png" style="left:984px; top:-14px; height:44px" alt=""> <img class="hi" src="cy/kw/kw-clover-bud.png" style="left:1186px; top:60px; height:32px" alt=""> <img class="hi" src="cy/kw/kw-stamp.png" style="left:1090px; top:-34px; height:74px; transform:rotate(8deg)" alt=""> <img class="hi" src="cy/kw/kw-checker.png" style="left:914px; top:425px; height:125px; transform:rotate(-6deg)" alt=""> <img class="hi wig w4" src="cy/kw/kw-whitecat.png" style="left:910px; top:419px; height:288px" alt=""> <img class="hi" src="cy/kw/kw-flower-big.png" style="left:892px; top:628px; height:76px" alt=""> <img class="hi" src="cy/kw/kw-clover-bud.png" style="left:1009px; top:673px; height:37px" alt=""> <img class="hi" src="cy/kw/kw-clover4.png" style="left:-44px; top:214px; height:92px; transform:rotate(24deg)" alt=""> <img class="hi" src="cy/kw/kw-flower-sakura.png" style="left:6px; top:338px; height:58px; transform:rotate(-18deg)" alt=""> <img class="hi" src="cy/kw/kw-heart-btn.png" style="left:-30px; top:418px; height:24px; transform:rotate(-20deg)" alt=""> <img class="hi" src="cy/kw/kw-cat-face1.png" style="left:-16px; top:466px; height:70px; transform:rotate(-14deg)" alt=""> <img class="hi" src="cy/kw/kw-star-yellow2.png" style="left:24px; top:560px; height:30px; transform:rotate(30deg)" alt=""> <img class="hi wig w3" src="cy/kw/kw-orange-slice.png" style="left:-40px; top:618px; height:80px; transform:rotate(8deg)" alt=""> <img class="hi wig w2" src="cy/kw/kw-banana.png" style="left:1166px; top:96px; height:92px; transform:rotate(22deg)" alt=""> <img class="hi" src="cy/kw/kw-mushroom.png" style="left:1150px; top:246px; height:66px; transform:rotate(-12deg)" alt=""> <img class="hi" src="cy/kw/kw-flower-s3.png" style="left:1196px; top:330px; height:24px" alt=""> <img class="hi" src="cy/kw/kw-cat-face2.png" style="left:1176px; top:402px; height:62px; transform:rotate(16deg)" alt=""> <img class="hi" src="cy/kw/kw-heart-red.png" style="left:1150px; top:520px; height:26px; transform:rotate(-16deg)" alt=""> <img class="hi" src="cy/kw/kw-clover4.png" style="left:1172px; top:612px; height:84px; transform:rotate(-26deg)" alt=""> </div>';
 function kwFonts() {
   if (document.getElementById('kwfont')) return;
@@ -355,6 +368,7 @@ function paint(root, h) {
   let cc = themeCfg(h);
   if (themeOf(h) === 'goth' && !cc.skin && !cc.point) cc = Object.assign({}, cc, { skin: '#1c171b', point: '#ff3f9a' });
   if (themeOf(h) === 'kitsch' && !cc.point) cc = Object.assign({}, cc, { point: '#f2832f' });
+  if (themeOf(h) === 'navy' && !cc.point) cc = Object.assign({}, cc, { point: '#092052' });
   ['--acc', '--mine', '--tab', '--mineInk', '--tabInk', '--accSoft'].forEach((k) => root.style.removeProperty(k));
   if (cc.point) {
     root.style.setProperty('--acc', cc.point); root.style.setProperty('--mine', cc.point); root.style.setProperty('--tab', cc.point);
@@ -432,6 +446,11 @@ function renderMobile(L, ppl) {
   const root = $q('.cy2', L), cc = paint(root, who);
   const kwOn = themeOf(who) === 'kitsch'; root.classList.toggle('kw', kwOn); L.classList.toggle('kwbg', kwOn);
   if (kwOn) { kwFonts(); root.insertAdjacentHTML('afterbegin', KWM); }
+  const nvOn = themeOf(who) === 'navy'; root.classList.toggle('nv', nvOn); L.classList.toggle('nvbg', nvOn);
+  if (nvOn) {
+    root.insertAdjacentHTML('afterbegin', `<div class="nvm-top"><a data-cytab="home">${NVICON.home}</a><a data-cytab="photo">${NVICON.cam}</a><b>CHANNEL ACTIVITY</b><a data-cytab="guest">${NVICON.mark}</a></div>` + '<div class="nvm-lbl"><span>WELCOME TO THIS <u>PROFILE</u></span><i></i></div>');
+    root.insertAdjacentHTML('beforeend', '<div class="nvm-bot"><div><span>#092052</span><span>B&amp;G</span><span>#F5F4F0</span></div>' + `<div><span class="f1">COLOR</span><span>${esc((info(who).addr || 'ryubomin').toUpperCase())}</span><span class="f2">PALETTE</span></div></div>`);
+  }
   L.style.background = cc.skin || '';
   const dk = /^#[0-9a-f]{6}$/i.test(cc.skin || '') && (() => { const x = cc.skin; return (parseInt(x.substr(1, 2), 16) * 299 + parseInt(x.substr(3, 2), 16) * 587 + parseInt(x.substr(5, 2), 16) * 114) / 1000 < 110; })();
   root.classList.toggle('dark', !!dk);
@@ -481,7 +500,7 @@ function shadow(L) {
   if (!cyHost) {
     cyHost = document.createElement('div'); cyHost.className = 'cyhost';
     cySR = cyHost.attachShadow({ mode: 'open' });
-    cySR.innerHTML = '<link rel="stylesheet" href="cy/skin.css?v=1"><link rel="stylesheet" href="cy/kitsch.css?v=13"><style>' + CYX + '</style><div class="cyw"></div>';
+    cySR.innerHTML = '<link rel="stylesheet" href="cy/skin.css?v=1"><link rel="stylesheet" href="cy/kitsch.css?v=14"><link rel="stylesheet" href="cy/navy.css?v=14"><style>' + CYX + '</style><div class="cyw"></div>';
     $q('link', cySR).onload = () => { if (skinOn()) fit(); };
     cySR.addEventListener('click', (e) => {
       const mm = e.target.closest('.gb-write .mm');
@@ -514,7 +533,7 @@ function renderSkin(L, ppl) {
   L.className = 'cyfeed skinon';
   const who = S.who, own = ours(who), inf = info(who), posts = postsBy(who), th = themeOf(who), td = todayCount(who);
   const R = shadow(L), W = $q('.cyw', R); L.style.background = '';
-  W.className = 'cyw ' + (th === 'app' ? 'theme-basic theme-app own-seomir' : th === 'kitsch' ? 'theme-basic theme-kitsch own-seomir' : 'theme-goth own-miso');
+  W.className = 'cyw ' + (th === 'app' ? 'theme-basic theme-app own-seomir' : th === 'kitsch' ? 'theme-basic theme-kitsch own-seomir' : th === 'navy' ? 'theme-basic theme-navy own-seomir' : 'theme-goth own-miso');
   if (th === 'kitsch') kwFonts();
   const cc = themeCfg(who);
   ['--skin', '--a-his'].forEach((k) => { if (cc.skin) W.style.setProperty(k, cc.skin); else W.style.removeProperty(k); });
@@ -581,7 +600,7 @@ function renderSkin(L, ppl) {
   }
   const ttl = inf.title || nm(who) + '의 미니홈피', addr = inf.addr;
   W.innerHTML = '<div id="deco"><img src="cy/deco1.png" style="right:-30px; top:170px; width:320px" alt=""><img src="cy/deco2.png" style="left:10px; bottom:40px; width:170px" alt=""><img src="cy/deco3.png" style="left:-50px; top:-40px; width:420px" alt=""><img src="cy/deco4.png" style="right:-30px; top:30px; width:150px" alt=""><img src="cy/deco5.png" style="left:-20px; top:40%; width:140px" alt=""><img src="cy/deco6.png" style="right:-30px; bottom:-30px; width:180px" alt=""><img src="cy/deco7.png" style="left:calc(50% + 220px); bottom:4px; width:96px" alt=""></div>'
-    + '<div class="hompy"><img class="wingimg" src="cy/deco8.png" alt=""><div class="skin">' + (th === 'kitsch' ? KWDECO : '') + '<div class="dotline"><div class="cornerpic" style="background-image:url(cy/bg1.png)"></div><svg class="coversvg"></svg>' + (th === 'kitsch' ? kwSide(who) : '')
+    + '<div class="hompy"><img class="wingimg" src="cy/deco8.png" alt=""><div class="skin">' + (th === 'kitsch' ? KWDECO : th === 'navy' ? nvDeco(who) : '') + '<div class="dotline"><div class="cornerpic" style="background-image:url(cy/bg1.png)"></div><svg class="coversvg"></svg>' + (th === 'kitsch' ? kwSide(who) : '')
     + `<div class="heads"><div class="lh" id="counter">TODAY <b>${td.t}</b> | TOTAL ${td.total.toLocaleString()}</div><div class="rh"><span class="title">${esc(ttl)}</span><span class="url">${addr ? 'http://www.cyworld.com/' + esc(addr) : ''}</span></div></div>`
     + `<div class="cols"><div class="tabs">${tabs.map((t) => `<div class="tab${t[0] === S.tab ? ' on' : ''}" ${t[0] === 'edit' ? 'data-cyedit' : `data-cytab="${t[0]}"`}><span class="tx">${t[1]}</span></div>`).join('')}</div>`
     + `<div class="rings">${ring}${ring}${ring}${ring}</div><div class="panel left">${left}</div>`
@@ -813,7 +832,7 @@ function editHome(h) {
     + '<label class="igpef"><span>홈피 제목</span><input id="igeTitle" maxlength="40"></label>'
     + '<label class="igpef"><span>소개</span><textarea id="igeIntro" rows="3" maxlength="200"></textarea></label>'
     + `<div class="igpef"><span>성별</span><div class="cysx">${[['', '안 보이기'], ['m', '♂'], ['f', '♀']].map((o) => `<button type="button" data-sx="${o[0]}"${sx === o[0] ? ' class="on"' : ''}>${o[1]}</button>`).join('')}</div></div>`
-    + `<label class="igpef"><span>스킨</span><select id="igeTh"><option value="app"${th === 'app' ? ' selected' : ''}>기본</option>${h === BOMIN() ? '' : `<option value="goth"${th === 'goth' ? ' selected' : ''}>채미소</option>`}<option value="kitsch"${th === 'kitsch' ? ' selected' : ''}>모리걸</option></select></label>`
+    + `<label class="igpef"><span>스킨</span><select id="igeTh"><option value="app"${th === 'app' ? ' selected' : ''}>기본</option>${h === BOMIN() ? '' : `<option value="goth"${th === 'goth' ? ' selected' : ''}>채미소</option>`}<option value="kitsch"${th === 'kitsch' ? ' selected' : ''}>모리걸</option><option value="navy"${th === 'navy' ? ' selected' : ''}>네이비</option></select></label>`
     + `<div class="igpef"><span>테마</span><div class="cypre">${CYPRE.map((p, i) => `<button type="button" data-pre="${i}"${(cs.skin === p[1] && cs.point === p[2] && (!p[4] || p[4] === th)) ? ' class="on"' : ''}><i style="background:${p[5] || p[1] || 'var(--bg)'}"><em style="background:${p[6] || p[2] || 'var(--acc)'}"></em></i>${p[0]}</button>`).join('')}</div></div>`
     + '<div class="igpef"><span>홈피 색</span><div class="cycol"><label>바탕 <input type="color" id="igeSkin"></label><label>포인트 <input type="color" id="igePoint"></label><label>수첩 <input type="color" id="igeCover"></label><button type="button" data-colreset>기본</button></div></div>'
     + (isB ? '<label class="igpef"><span>미니미 대사</span><textarea id="igeLines" rows="3" maxlength="400" placeholder="한 줄에 하나씩 (비우면 요즘 한 말)"></textarea></label>' : '')
