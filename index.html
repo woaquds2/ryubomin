@@ -13,6 +13,7 @@
   <link rel="icon" href="icons/icon.svg?v=2" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="hompy.css">
 </head>
 <body>
   <!-- 스티커 그림 (직접 그린 것) -->
@@ -127,7 +128,7 @@
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M17.7 6.3A8 8 0 1 0 20 12h-2a6 6 0 1 1-1.8-4.2L13 11h7V4l-2.3 2.3Z"/></svg>
       </button>
     </header>
-    <div id="hompy-body" class="settings-body"></div>
+    <div id="hompy-body" class="cyfeed"></div>
   </section>
 
   <!-- 설정 화면 -->
@@ -201,28 +202,7 @@
         <label>공유 암호
           <input id="set-hompy-space" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="체리톡 주인과 정한 값">
         </label>
-        <label>홈피 주소 (영문 소문자)
-          <input id="set-hompy-addr" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="bomin">
-        </label>
-        <p class="hint small">체리톡에서 이 주소를 치면 보민에게 일촌 신청이 가요.</p>
-        <label>홈피 소개<textarea id="set-hompy-intro" rows="3"></textarea></label>
-        <div class="grid2">
-          <label>오늘의 기분<input id="set-hompy-mood" type="text"></label>
-          <label>보민 쪽 일촌명<input id="set-hompy-nick" type="text"></label>
-          <label>생일<input id="set-hompy-birth" type="text" placeholder="1980.09.01"></label>
-          <label>스킨
-            <select id="set-hompy-theme">
-              <option value="">기본</option>
-              <option value="goth">채미소</option>
-            </select>
-          </label>
-        </div>
-        <div class="colors">
-          <label>바탕 색<span class="color-row"><input id="set-hompy-skin" type="text" placeholder="비우면 기본" autocapitalize="off" spellcheck="false"><input type="color" data-for="set-hompy-skin" aria-label="바탕 색 고르기"></span></label>
-          <label>포인트 색<span class="color-row"><input id="set-hompy-point" type="text" placeholder="비우면 기본" autocapitalize="off" spellcheck="false"><input type="color" data-for="set-hompy-point" aria-label="포인트 색 고르기"></span></label>
-          <label>수첩 색<span class="color-row"><input id="set-hompy-cover" type="text" placeholder="비우면 기본" autocapitalize="off" spellcheck="false"><input type="color" data-for="set-hompy-cover" aria-label="수첩 색 고르기"></span></label>
-        </div>
-        <p class="hint small">스킨과 색은 체리톡에서 보민 홈피를 열 때 보여요. 채미소 스킨은 검정 별 배경, 연분홍 수첩, 핫핑크 탭이에요. 색 칸을 비우면 스킨 기본 색이에요.</p>
+        <p class="hint small">홈피 이름 · 소개 · 생일 · 일촌명 · 홈피 주소 · 스킨 · 색은 미니홈피 화면의 <b>관리</b>에서 바꿔요. 나희 홈피와 보민 홈피가 따로 있어요.</p>
         <div class="grid2">
           <label>하루 글 수<input id="set-hompy-ppd" type="number" min="0" max="12"></label>
           <label>&nbsp;</label>
@@ -232,9 +212,12 @@
         <p class="hint small">시작~끝 사이에서 하루 글 수만큼 시간을 골라 올려요. 0이면 자동으로 안 올려요. 예약은 매시 17분쯤 돌아서 조금 늦을 수 있어요.</p>
         <label class="check"><input id="set-hompy-reply" type="checkbox"> 댓글·방명록에 보민이 답글 달기</label>
         <label class="check"><input id="set-hompy-accept" type="checkbox"> 보민에게 온 일촌 신청 자동으로 받기</label>
-        <label class="check"><input id="set-hompy-feedc" type="checkbox"> 일촌 새 글에 보민이 가끔 공감·댓글 달기</label>
-        <p class="hint small">자동 작업은 매시 17분쯤 돌아요. 일촌 새 글 댓글은 한 번에 2개까지, 글 하나에 한 번만 달아요.</p>
-        <p class="hint small">저장하면 홈피 정보(이름, 소개, 기분, 생일, 스킨, 프사)도 같이 올라가요. 올린 사진과 프사는 주소만 알면 누구나 볼 수 있어요.</p>
+        <label class="check"><input id="set-hompy-feedc" type="checkbox"> 일촌 새 글 · 나희 글에 보민이 공감·댓글 달기</label>
+        <label class="check"><input id="set-hompy-mood" type="checkbox"> 보민 오늘의 기분 알아서 바꾸기</label>
+        <label class="check"><input id="set-hompy-mob" type="checkbox"> 모르는 학교 사람들 댓글</label>
+        <label class="check"><input id="set-hompy-pfp" type="checkbox"> 보민 프사 가끔 바꾸기 (NovelAI, 얼굴 안 보이게)</label>
+        <label class="check"><input id="set-hompy-visit" type="checkbox"> 보민이 나희 홈피에 방명록 · 일촌평 남기기</label>
+        <p class="hint small">자동 작업은 매시 17분쯤 돌아요. 기분 · 모브 댓글 · 프사 · 방명록은 올리는 시간(시작~끝) 사이에만 해요. 올린 사진과 프사는 주소만 알면 누구나 볼 수 있어요.</p>
       </div>
 
       <div class="group">
@@ -261,6 +244,8 @@
 
   <div id="toast" class="toast" hidden></div>
 
+  <script src="cy/mm.js"></script>
   <script src="app.js"></script>
+  <script src="hompy.js"></script>
 </body>
 </html>

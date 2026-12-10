@@ -18,7 +18,7 @@ const DEFAULT_HOMPY = {
   enabled: false, space: '', app: '', addr: 'bomin', intro: '', nick: '', mood: '',
   birth: '', theme: '', skin: '', point: '', cover: '',
   posts_per_day: 2, active_start: 10, active_end: 24, reply_enabled: true, avatar_url: '',
-  auto_accept: true, feed_comment: true,
+  auto_accept: true, feed_comment: true, mood_auto: true, mob_comments: true, pfp_auto: true, visit_me: true, homes: {},
 };
 const EMPTY_HOMPY = { posts: {}, requests: {}, replied_comments: [], replied_guest: [], post_log: [], commented_posts: [] };
 
@@ -78,7 +78,15 @@ async function ensureAppName() {
 
 function mergeConfig(data) {
   const d = data || {};
-  return { ...DEFAULT_CONFIG, ...d, hompy: { ...DEFAULT_HOMPY, ...(d.hompy || {}) } };
+  const h = { ...DEFAULT_HOMPY, ...(d.hompy || {}) };
+  // 예전 설정 칸(보민 홈피 정보) → homes.bomin
+  const homes = { ...(h.homes || {}) };
+  const old = {};
+  ['intro', 'nick', 'addr', 'birth', 'theme', 'skin', 'point', 'cover'].forEach((k) => { if (h[k]) old[k] = h[k]; });
+  homes.bomin = { ...old, ...(homes.bomin || {}) };
+  homes.me = { ...(homes.me || {}) };
+  h.homes = homes;
+  return { ...DEFAULT_CONFIG, ...d, hompy: h };
 }
 
 const $ = (id) => document.getElementById(id);
@@ -631,22 +639,16 @@ function openSettings() {
   const h = c.hompy;
   $('set-hompy-enabled').checked = !!h.enabled;
   $('set-hompy-space').value = h.space;
-  $('set-hompy-addr').value = h.addr;
-  $('set-hompy-intro').value = h.intro;
-  $('set-hompy-mood').value = h.mood;
-  $('set-hompy-nick').value = h.nick;
   $('set-hompy-ppd').value = h.posts_per_day;
   $('set-hompy-start').value = h.active_start;
   $('set-hompy-end').value = h.active_end;
   $('set-hompy-reply').checked = !!h.reply_enabled;
   $('set-hompy-accept').checked = !!h.auto_accept;
   $('set-hompy-feedc').checked = !!h.feed_comment;
-  $('set-hompy-birth').value = h.birth;
-  $('set-hompy-theme').value = h.theme === 'goth' ? 'goth' : '';
-  for (const k of ['skin', 'point', 'cover']) {
-    $('set-hompy-' + k).value = h[k];
-    document.querySelector(`input[type=color][data-for="set-hompy-${k}"]`).value = /^#[0-9a-f]{6}$/i.test(h[k]) ? h[k] : '#ffffff';
-  }
+  $('set-hompy-mood').checked = !!h.mood_auto;
+  $('set-hompy-mob').checked = !!h.mob_comments;
+  $('set-hompy-pfp').checked = !!h.pfp_auto;
+  $('set-hompy-visit').checked = !!h.visit_me;
   state.draftAvatar = c.avatar;
   $('set-avatar-preview').src = c.avatar || defaultAvatar(c.character_name);
   $('memory-view').textContent = state.chat.summary || '아직 요약된 기억이 없어요.';
@@ -682,32 +684,23 @@ async function saveSettings() {
     nai_negative: $('set-nai-negative').value.trim(),
   };
   if (patch.summarize_after <= patch.recent_count) patch.summarize_after = patch.recent_count + 20;
-  const addr = $('set-hompy-addr').value.trim().toLowerCase();
-  if (!/^[a-z0-9]+$/.test(addr)) { setStatus('settings-status', '홈피 주소는 영문 소문자와 숫자로만 써 주세요.', true); return; }
   const start = num('set-hompy-start', 0, 23, DEFAULT_HOMPY.active_start);
   const old = state.config.hompy;
   patch.hompy = {
     ...old,
     enabled: $('set-hompy-enabled').checked,
     space: $('set-hompy-space').value.trim(),
-    addr,
-    intro: $('set-hompy-intro').value.trim(),
-    mood: $('set-hompy-mood').value.trim(),
-    nick: $('set-hompy-nick').value.trim(),
     posts_per_day: num('set-hompy-ppd', 0, 12, DEFAULT_HOMPY.posts_per_day),
     active_start: start,
     active_end: Math.max(start + 1, num('set-hompy-end', 1, 24, DEFAULT_HOMPY.active_end)),
     reply_enabled: $('set-hompy-reply').checked,
     auto_accept: $('set-hompy-accept').checked,
     feed_comment: $('set-hompy-feedc').checked,
-    birth: $('set-hompy-birth').value.trim(),
-    theme: $('set-hompy-theme').value,
+    mood_auto: $('set-hompy-mood').checked,
+    mob_comments: $('set-hompy-mob').checked,
+    pfp_auto: $('set-hompy-pfp').checked,
+    visit_me: $('set-hompy-visit').checked,
   };
-  for (const k of ['skin', 'point', 'cover']) {
-    const v = $('set-hompy-' + k).value.trim();
-    if (v && !/^#[0-9a-fA-F]{6}$/.test(v)) { setStatus('settings-status', '색은 #f0e6f7 같은 모양으로 써 주세요 (비우면 기본).', true); return; }
-    patch.hompy[k] = v.toLowerCase();
-  }
   if (patch.hompy.enabled && !patch.hompy.space) { setStatus('settings-status', '미니홈피를 쓰려면 공유 암호를 넣어 주세요.', true); return; }
   if (patch.hompy.space && !spaceOk(patch.hompy.space)) { setStatus('settings-status', SPACE_MSG, true); return; }
 
@@ -715,18 +708,16 @@ async function saveSettings() {
   setStatus('settings-status', '저장하는 중…');
   let homeError = '';
   try {
-    // 미니홈피를 쓰면 홈 정보(이름·소개·기분·프사)를 같이 올린다
-    if (patch.hompy.enabled) {
+    if (patch.hompy.enabled && !patch.hompy.app) { await ensureAppName(); patch.hompy.app = state.config.hompy.app; }
+    const avatarChanged = patch.avatar !== state.config.avatar || patch.hompy.space !== old.space;
+    state.config = await updateFile(CONFIG_PATH, DEFAULT_CONFIG, (c) => mergeConfig({ ...c, ...patch, hompy: { ...patch.hompy, homes: (c.hompy || {}).homes || patch.hompy.homes } }), 'config: update');
+    // 미니홈피를 쓰면 우리 홈피 둘(나희 · 보민) 정보를 올린다
+    if (state.config.hompy.enabled && window.Cy) {
       try {
-        if (!patch.hompy.app) { await ensureAppName(); patch.hompy.app = state.config.hompy.app; }
-        const avatarChanged = patch.avatar !== state.config.avatar || patch.hompy.space !== old.space;
-        patch.hompy.avatar_url = await pushHome({ ...state.config, ...patch }, avatarChanged, patch.hompy.mood !== old.mood);
-      } catch (e) {
-        homeError = e.message;
-        if (e.avatarUrl !== undefined) { patch.hompy.avatar_url = e.avatarUrl; homeError = '홈 정보는 올렸지만 ' + e.message; }
-      }
+        if (avatarChanged) await Cy.setBominAvatar(state.config.avatar);
+        await Cy.syncAll();
+      } catch (e) { homeError = '홈피 정보를 못 올렸어요. ' + e.message; }
     }
-    state.config = await updateFile(CONFIG_PATH, DEFAULT_CONFIG, (c) => mergeConfig({ ...c, ...patch }), 'config: update');
     renderHeader();
     renderMessages();
     if (homeError) { setStatus('settings-status', '설정은 저장했어요. ' + homeError, true); return; }
@@ -876,573 +867,10 @@ async function redrawChat(m, prompt) {
   renderMessages();
 }
 
-/* ========== 미니홈피 (Supabase) ========== */
-const homeId = () => state.config.hompy.app + ':bomin';
-const enc = encodeURIComponent;
-
-// 공유 암호는 요청 헤더와 사진 주소에 들어가서 영문·숫자·일부 기호만 쓸 수 있다
+/* ========== 미니홈피 ==========
+   화면과 서버 요청은 hompy.js (window.Cy) 에 있다. */
 const SPACE_MSG = '공유 암호에 한글이나 띄어쓰기가 있으면 보낼 수 없어요. 영문·숫자(기호는 ! @ - _ . 정도)로 된 암호로 체리톡 주인과 맞춰 주세요.';
 const spaceOk = (v) => /^[A-Za-z0-9!@$&'()*+,;=:._-]+$/.test(v);
-
-async function sb(path, { method = 'GET', body, prefer } = {}) {
-  const h = state.config.hompy;
-  if (!spaceOk(h.space)) throw new Error(SPACE_MSG);
-  const headers = { apikey: SB_KEY, 'x-space': h.space, 'x-app': h.app, 'Content-Type': 'application/json' };
-  if (prefer) headers.Prefer = prefer;
-  const res = await fetch(SB_URL + '/rest/v1/' + path, {
-    method, headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error('미니홈피 서버 오류 ' + res.status + (text ? ': ' + text.slice(0, 160) : ''));
-  return text ? JSON.parse(text) : null;
-}
-
-// 사진 올리기. 설명서의 헤더로 먼저 해 보고, 막히면 공유 암호·앱 이름 헤더와 인증 헤더를 더해 다시 해 본다.
-async function sbUpload(cfgHompy, name, blob) {
-  if (!spaceOk(cfgHompy.space)) throw new Error(SPACE_MSG);
-  const sp = enc(cfgHompy.space);
-  const url = `${SB_URL}/storage/v1/object/ig/${sp}/${name}`;
-  const base = { apikey: SB_KEY, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' };
-  const plain = { apikey: SB_KEY, 'Content-Type': 'image/jpeg' };   // 덮어쓰기 없이 (올리기 권한만 있어도 됨)
-  const ids = { 'x-space': cfgHompy.space, 'x-app': cfgHompy.app };
-  const tries = [
-    base,
-    plain,
-    { ...plain, ...ids },
-    { ...base, ...ids },
-    { ...plain, ...ids, Authorization: 'Bearer ' + SB_KEY },
-  ];
-  let last = '';
-  for (const headers of tries) {
-    try {
-      const res = await fetch(url, { method: 'POST', headers, body: blob });
-      if (res.ok) return `${SB_URL}/storage/v1/object/public/ig/${sp}/${name}`;
-      last = res.status + ' ' + uploadReason(await res.text());
-    } catch (e) {
-      last = '연결 실패 (' + e.message + ')';
-    }
-  }
-  throw new Error('프사 올리기 실패 ' + last);
-}
-
-function uploadReason(text) {
-  let msg = text;
-  try { const j = JSON.parse(text); msg = [j.statusCode, j.error, j.message].filter(Boolean).join(' / '); } catch {}
-  if (/invalid key/i.test(msg)) msg += ' → 공유 암호에 한글·띄어쓰기·특수문자가 있으면 사진 주소로 못 써요.';
-  else if (/row-level security|unauthorized|403/i.test(msg)) msg += ' → 체리톡 서버의 사진 저장소(ig)가 올리기를 막고 있어요. 체리톡 주인에게 ig 저장소 올리기 권한을 확인해 달라고 해 주세요.';
-  return msg.slice(0, 220);
-}
-
-function dataURLToBlob(url) {
-  const [head, b64] = url.split(',');
-  const type = (head.match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
-  return new Blob([b64ToBytes(b64)], { type });
-}
-
-// 홈 정보 올리기. 프사 공개 주소를 돌려준다.
-async function pushHome(cfg, avatarChanged, moodChanged) {
-  const h = cfg.hompy;
-  let avatarUrl = h.avatar_url || '';
-  let avatarError = null;
-  if (avatarChanged || (!avatarUrl && cfg.avatar)) {
-    try {
-      avatarUrl = cfg.avatar ? await sbUpload(h, `${h.app}_bomin_avatar_${Date.now()}.jpg`, dataURLToBlob(cfg.avatar)) : '';
-    } catch (e) {
-      avatarError = e;   // 프사가 실패해도 홈 정보는 올린다 (예전 프사 그대로)
-    }
-  }
-  const prevApp = state.config.hompy.app, prevSpace = state.config.hompy.space;
-  state.config.hompy.app = h.app; state.config.hompy.space = h.space;   // 새 값으로 요청
-  try {
-    const row = {
-      id: h.app + ':bomin', space: h.space, app: h.app, name: cfg.character_name, title: '',
-      intro: h.intro, nick: h.nick, sex: 'm', birth: h.birth || '', mood: h.mood, avatar_url: avatarUrl,
-      addr: h.addr, theme: h.theme || '', skin: h.skin || '', point: h.point || '', cover: h.cover || '',
-    };
-    if (moodChanged) row.mood_at = new Date().toISOString();
-    await sb('ig_homes?on_conflict=id', { method: 'POST', body: row, prefer: 'resolution=merge-duplicates,return=minimal' });
-  } finally {
-    state.config.hompy.app = prevApp; state.config.hompy.space = prevSpace;
-  }
-  if (avatarError) { avatarError.avatarUrl = avatarUrl; throw avatarError; }
-  return avatarUrl;
-}
-
-function hompyReady() {
-  const h = state.config.hompy;
-  return h.enabled && h.space;
-}
-
-async function openHompy() {
-  show('hompy');
-  $('hompy-title').textContent = (state.config.character_name || '보민') + '의 미니홈피';
-  renderHompy();
-  await loadHompy();
-}
-
-async function loadHompy() {
-  if (!hompyReady()) { renderHompy(); return; }
-  state.hompyLoading = true;
-  renderHompy();
-  try {
-    const home = enc(homeId());
-    // 표 하나가 없거나 실패해도 나머지는 보여 준다
-    const errs = {};
-    const safe = (key, p) => p.catch((e) => { errs[key] = sbReason(e.message); return []; });
-    const [posts, guest, fin, fout, local] = await Promise.all([
-      safe('posts', sb(`ig_posts?select=*&author=eq.${home}&order=at.desc&limit=30`)),
-      safe('guest', sb(`ig_guest_list?select=*&host=eq.${home}&order=at.desc&limit=50`)),
-      safe('friends', sb(`ig_friends?select=*&to_home=eq.${home}`)),
-      safe('friends', sb(`ig_friends?select=*&from_home=eq.${home}`)),
-      readFile(HOMPY_PATH).then((r) => r.data || {}).catch(() => ({})),
-    ]);
-    const app = enc(state.config.hompy.app);
-    const [homes, others, ilchon] = await Promise.all([
-      safe('homes', sb(`ig_homes?select=id,app,name,addr,nick,avatar_url&app=neq.${app}`)),
-      safe('feed', sb(`ig_posts?select=*&app=neq.${app}&order=at.desc&limit=50`)),
-      safe('ilchon', sb(`ig_ilchon?select=*&host=eq.${home}&order=at.desc`)),
-    ]);
-    // 보민에게 온 일촌 신청은 알아서 받기
-    if (state.config.hompy.auto_accept) {
-      for (const f of (fin || []).filter((x) => x.status === 'wait')) {
-        try {
-          const upd = { status: 'ok', to_nick: state.config.hompy.nick || '', to_name: state.config.character_name };
-          await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'PATCH', body: upd, prefer: 'return=minimal' });
-          Object.assign(f, upd);
-          toast(`${f.from_name || f.from_home}님과 일촌이 됐어요`);
-        } catch (e) { errs.accept = '일촌 신청 자동 수락 실패: ' + sbReason(e.message); }
-      }
-    }
-    // 일촌인 홈피 글만
-    const friendHomes = new Set([
-      ...(fin || []).filter((f) => f.status === 'ok').map((f) => f.from_home),
-      ...(fout || []).filter((f) => f.status === 'ok').map((f) => f.to_home),
-    ]);
-    const feed = (others || []).filter((p) => friendHomes.has(p.author)).slice(0, 20);
-    const allPosts = [...(posts || []), ...feed];
-    const ids = allPosts.map((p) => enc(p.id)).join(',');
-    const [likes, comments] = ids ? await Promise.all([
-      safe('posts', sb(`ig_likes?select=*&post_id=in.(${ids})`)),
-      safe('posts', sb(`ig_comments?select=*&post_id=in.(${ids})&order=at.asc`)),
-    ]) : [[], []];
-    state.hompy = {
-      posts: posts || [], guest: guest || [], fin: fin || [], fout: fout || [],
-      likes: likes || [], comments: comments || [], homes: homes || [], feed, ilchon: ilchon || [],
-      local, errs, error: '',
-    };
-  } catch (e) {
-    state.hompy = { ...(state.hompy || {}), error: e.message };
-  }
-  state.hompyLoading = false;
-  renderHompy();
-}
-
-// 서버 오류를 읽기 쉽게
-function sbReason(msg) {
-  const m = msg.match(/table '(?:public\.)?([\w]+)'/);
-  if (/PGRST205/.test(msg) && m) return `체리톡 서버에 '${m[1]}' 표가 아직 없어요. 체리톡 주인에게 만들어 달라고 해 주세요.`;
-  return msg;
-}
-
-const shortDate = (iso) => {
-  if (!iso) return '';
-  const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
-    .formatToParts(new Date(iso)).reduce((o, x) => (o[x.type] = x.value, o), {});
-  return `2004.${p.month}.${p.day} ${p.hour}:${p.minute}`;   // 체리톡 미니홈피는 2004년 기준
-};
-const shortDay = (iso) => shortDate(iso).split(' ')[0];
-
-function renderHompy() {
-  const body = $('hompy-body');
-  body.textContent = '';
-  const c = state.config, h = c.hompy;
-
-  if (!hompyReady()) {
-    const g = el('div', 'group');
-    g.appendChild(el('p', 'hint', '설정에서 \'미니홈피 쓰기\'를 켜고 공유 암호를 넣어 주세요.'));
-    const b = el('button', 'btn primary small', '설정 열기');
-    b.onclick = openSettings;
-    g.appendChild(b);
-    g.appendChild(el('div', 'spacer'));
-    body.appendChild(g);
-    return;
-  }
-  const d = state.hompy || {};
-
-  // 프로필
-  const prof = el('div', 'group profile');
-  const top = el('div', 'profile-top');
-  const av = el('img', 'avatar large');
-  av.src = avatarSrc();
-  av.alt = '';
-  const info = el('div', 'col');
-  info.appendChild(el('b', '', c.character_name));
-  if (h.mood) info.appendChild(el('span', 'hint small', '오늘의 기분: ' + h.mood));
-  info.appendChild(el('span', 'hint small', '홈피 주소: ' + (h.addr || '-')));
-  top.append(av, info);
-  prof.appendChild(top);
-  if (h.intro) prof.appendChild(el('p', 'intro', h.intro));
-  const acts = el('div', 'row');
-  const postBtn = el('button', 'btn primary small', state.hompyBusy.has('post') ? '올리는 중…' : '지금 글 올리게 하기');
-  postBtn.disabled = state.hompyBusy.has('post');
-  postBtn.onclick = () => hompyTask('post', '보민이 글을 쓰는 중이에요');
-  const replyBtn = el('button', 'btn ghost small', state.hompyBusy.has('reply') ? '확인하는 중…' : '답글 지금 달기');
-  replyBtn.disabled = state.hompyBusy.has('reply') || !h.reply_enabled;
-  replyBtn.onclick = () => hompyTask('hompy', '새 댓글·방명록을 확인하는 중이에요', 'reply');
-  acts.append(postBtn, replyBtn);
-  prof.appendChild(acts);
-  prof.appendChild(el('p', 'hint small', h.posts_per_day > 0
-    ? `하루 ${h.posts_per_day}번, ${h.active_start}시~${h.active_end}시 사이에 자동으로 올려요.`
-    : '자동 글 올리기가 꺼져 있어요 (하루 글 수 0).'));
-  body.appendChild(prof);
-
-  if (state.hompyLoading && !state.hompy) { body.appendChild(el('p', 'hint center', '불러오는 중…')); return; }
-  if (d.error) body.appendChild(el('p', 'status error', sbReason(d.error)));
-
-  // 일촌
-  body.appendChild(renderFriends(d));
-
-  // 사진첩
-  const album = el('div', 'group');
-  album.appendChild(el('h2', '', '사진첩'));
-  if ((d.errs || {}).posts) album.appendChild(el('p', 'status error left', d.errs.posts));
-  else if (!(d.posts || []).length) album.appendChild(el('p', 'hint small', '아직 올린 글이 없어요.'));
-  for (const p of d.posts || []) album.appendChild(renderPost(p, d));
-  body.appendChild(album);
-
-  // 일촌 새 글
-  const fd = el('div', 'group');
-  fd.appendChild(el('h2', '', '일촌 새 글'));
-  if ((d.errs || {}).feed) fd.appendChild(el('p', 'status error left', d.errs.feed));
-  else if (!(d.feed || []).length) fd.appendChild(el('p', 'hint small', '아직 일촌 새 글이 없어요.'));
-  for (const p of d.feed || []) fd.appendChild(renderPost(p, d, true));
-  body.appendChild(fd);
-
-  // 일촌평
-  const ic = el('div', 'group');
-  ic.appendChild(el('h2', '', '일촌평'));
-  if ((d.errs || {}).ilchon) ic.appendChild(el('p', 'status error left', d.errs.ilchon));
-  else if (!(d.ilchon || []).length) ic.appendChild(el('p', 'hint small', '아직 일촌평이 없어요.'));
-  for (const x of d.ilchon || []) {
-    ic.appendChild(el('div', 'ilchon', `· ${x.body || ''} (${[x.nick, x.author_name].filter(Boolean).join(' ')}) ${shortDay(x.at)}`));
-  }
-  body.appendChild(ic);
-
-  // 방명록
-  const gb = el('div', 'group');
-  gb.appendChild(el('h2', '', '방명록'));
-  const guest = d.guest || [];
-  if ((d.errs || {}).guest) gb.appendChild(el('p', 'status error left', d.errs.guest));
-  else if (!guest.length) gb.appendChild(el('p', 'hint small', '아직 방명록이 없어요.'));
-  guest.forEach((g, i) => {
-    const item = el('div', 'guest');
-    item.appendChild(el('div', 'guest-head', `No.${guest.length - i}  ${g.author_name || ''}  ·  ${shortDate(g.at)}${g.secret ? '  🔒' : ''}`));
-    item.appendChild(el('div', 'guest-body', (g.body || '').trim() ? g.body : '비밀글입니다'));
-    if (g.reply) item.appendChild(el('div', 'guest-reply', `└ ${c.character_name}: ${g.reply}`));
-    gb.appendChild(item);
-  });
-  body.appendChild(gb);
-}
-
-function renderFriends(d) {
-  const g = el('div', 'group');
-  g.appendChild(el('h2', '', '일촌'));
-  if ((d.errs || {}).friends) {
-    g.appendChild(el('p', 'status error left', d.errs.friends));
-    return g;
-  }
-  if ((d.errs || {}).accept) g.appendChild(el('p', 'status error left', d.errs.accept));
-  const all = [...(d.fin || []), ...(d.fout || [])];
-  const me = homeId();
-  const other = (f) => f.from_home === me
-    ? { name: f.to_name || f.to_home, nick: f.to_nick }
-    : { name: f.from_name || f.from_home, nick: f.from_nick };
-
-  for (const f of all.filter((x) => x.status === 'ok')) {
-    const o = other(f);
-    const row = el('div', 'friend');
-    row.appendChild(el('span', '', `· ${o.name}${o.nick ? ` (${o.nick})` : ''}`));
-    row.appendChild(smallBtn('끊기', () => dropFriend(f, '일촌을 끊을까요?')));
-    g.appendChild(row);
-  }
-  for (const f of (d.fin || []).filter((x) => x.status === 'wait')) {
-    const row = el('div', 'friend');
-    row.appendChild(el('span', '', `${f.from_name || f.from_home}님의 일촌 신청${f.from_nick ? ` (${f.from_nick})` : ''}${f.msg ? ` "${f.msg}"` : ''}`));
-    const btns = el('div', 'row tight');
-    btns.append(smallBtn('수락', () => acceptFriend(f), true), smallBtn('거절', () => dropFriend(f, '신청을 거절할까요?')));
-    row.appendChild(btns);
-    g.appendChild(row);
-  }
-  for (const f of (d.fout || []).filter((x) => x.status === 'wait')) {
-    const row = el('div', 'friend');
-    row.appendChild(el('span', 'hint small', `${f.to_name || f.to_home}에게 신청하고 기다리는 중`));
-    row.appendChild(smallBtn('취소', () => dropFriend(f, '신청을 취소할까요?')));
-    g.appendChild(row);
-  }
-  // 홈피 주소로 일촌 신청
-  const box = el('div', 'addr-box');
-  const inp = el('input');
-  inp.type = 'text';
-  inp.placeholder = '홈피 주소로 일촌 신청';
-  inp.setAttribute('autocapitalize', 'off');
-  inp.spellcheck = false;
-  const go = smallBtn('신청', () => requestByAddr(inp.value), true);
-  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) requestByAddr(inp.value); });
-  box.append(inp, go);
-  g.appendChild(box);
-
-  // 같은 공간의 홈피 (일촌 아닌 곳)
-  const related = new Set(all.flatMap((f) => [f.from_home, f.to_home]));
-  const strangers = (d.homes || []).filter((x) => !related.has(x.id));
-  if ((d.errs || {}).homes) g.appendChild(el('p', 'status error left', d.errs.homes));
-  else if (strangers.length) {
-    g.appendChild(el('div', 'sub-title', '같은 공간의 홈피'));
-    for (const x of strangers) {
-      const row = el('div', 'friend');
-      row.appendChild(el('span', '', `${x.name || x.id}${x.addr ? '  @' + x.addr : ''}`));
-      row.appendChild(smallBtn('일촌 신청', () => requestFriend(x)));
-      g.appendChild(row);
-    }
-  }
-  if (!all.some((f) => f.status === 'ok')) g.appendChild(el('p', 'hint small', '일촌이 맺어져야 서로 새 글 피드에 떠요.'));
-  return g;
-}
-
-function smallBtn(label, fn, primary) {
-  const b = el('button', 'btn small ' + (primary ? 'primary' : 'ghost'), label);
-  b.type = 'button';
-  b.onclick = fn;
-  return b;
-}
-
-function renderPost(p, d, others = false) {
-  const card = el('div', 'post');
-  const head = el('div', 'post-head');
-  if (others) {
-    const who = el('div', 'post-author');
-    if (p.avatar_url) { const a = el('img', 'avatar mini'); a.src = p.avatar_url; a.alt = ''; who.appendChild(a); }
-    who.appendChild(el('b', '', p.author_name || p.author));
-    who.appendChild(el('span', 'hint small', ' · ' + shortDate(p.at)));
-    head.appendChild(who);
-  } else {
-    head.appendChild(el('span', 'hint small', shortDate(p.at)));
-    const more = el('button', 'icon-btn small', '⋯');
-    more.type = 'button';
-    more.setAttribute('aria-label', '글 메뉴');
-    more.onclick = () => postMenu(p, d);
-    head.appendChild(more);
-  }
-  card.appendChild(head);
-
-  const busy = state.hompyBusy.has(p.id);
-  if (p.img_url) {
-    const box = el('div', 'post-img');
-    const img = el('img');
-    img.src = p.img_url;
-    img.alt = p.descr || '';
-    img.loading = 'lazy';
-    img.onclick = () => openViewer(p.img_url);
-    box.appendChild(img);
-    if (busy) box.appendChild(el('div', 'photo-busy', '다시 그리는 중…'));
-    card.appendChild(box);
-  } else if (p.descr) {
-    const box = el('div', 'post-descr', '📷 ' + p.descr);
-    if (busy) box.appendChild(el('div', 'photo-busy', '그리는 중…'));
-    card.appendChild(box);
-  }
-  const [title, ...rest] = (p.caption || '').split('\n');
-  card.appendChild(el('div', 'post-title', title));
-  if (rest.join('\n').trim()) card.appendChild(el('div', 'post-text', rest.join('\n').trim()));
-
-  const likes = (d.likes || []).filter((x) => x.post_id === p.id);
-  const comments = (d.comments || []).filter((x) => x.post_id === p.id);
-  const meta = el('div', 'post-meta', `♥ ${likes.length}  ·  댓글 ${comments.length}`);
-  if (likes.length) meta.title = likes.map((x) => x.who_name).join(', ');
-  if (others) {
-    const liked = likes.some((x) => x.who === homeId());
-    const lb = el('button', 'like-btn' + (liked ? ' on' : ''), liked ? '♥ 공감함' : '♡ 공감');
-    lb.type = 'button';
-    lb.onclick = () => toggleLike(p, liked);
-    const row = el('div', 'post-meta-row');
-    row.append(meta, lb);
-    card.appendChild(row);
-  } else {
-    card.appendChild(meta);
-  }
-  if (comments.length) {
-    const list = el('div', 'comments');
-    for (const cm of comments) {
-      const line = el('div', 'comment' + (cm.to_id ? ' reply' : ''));
-      const who = el('b', '', (cm.to_id ? '└ ' : '') + (cm.who_name || ''));
-      line.append(who, document.createTextNode(' ' + (cm.text || '')));
-      list.appendChild(line);
-    }
-    card.appendChild(list);
-  }
-  return card;
-}
-
-function postMenu(p, d) {
-  if (state.hompyBusy.has(p.id)) { toast('지금 그리는 중이에요'); return; }
-  const local = ((d.local || {}).posts || {})[p.id] || {};
-  const actions = [{ label: '글 고치기', fn: () => editPost(p) }];
-  if (p.img_url || p.descr || local.photo) {
-    actions.push({ label: '그림 다시 뽑기', fn: () => redrawPost(p, '') });
-    actions.push({
-      label: '프롬 고쳐서 그리기',
-      fn: async () => {
-        const v = await promptModal('프롬 고쳐서 그리기', local.nai || '', {
-          okLabel: '이걸로 그리기',
-          hint: local.nai ? '' : '저장된 프롬프트가 없어요. 직접 써 주세요.',
-        });
-        if (v && v.trim()) redrawPost(p, v.trim());
-      },
-    });
-  }
-  actions.push({ label: '글 지우기', danger: true, fn: () => deletePost(p) });
-  sheet((p.caption || '').split('\n')[0], actions);
-}
-
-async function toggleLike(p, liked) {
-  const h = state.config.hompy;
-  try {
-    if (liked) {
-      await sb(`ig_likes?post_id=eq.${enc(p.id)}&who=eq.${enc(homeId())}`, { method: 'DELETE', prefer: 'return=minimal' });
-    } else {
-      await sb('ig_likes', {
-        method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal',
-        body: { post_id: p.id, space: h.space, who: homeId(), who_name: state.config.character_name },
-      });
-    }
-    loadHompy();
-  } catch (e) { toast(sbReason(e.message), 4500); }
-}
-
-async function editPost(p) {
-  const v = await promptModal('글 고치기', p.caption || '', { hint: '첫 줄이 사진첩 제목이 돼요.' });
-  if (v == null || !v.trim() || v === p.caption) return;
-  try {
-    await sb(`ig_posts?id=eq.${enc(p.id)}`, { method: 'PATCH', body: { caption: v.trim() }, prefer: 'return=minimal' });
-    toast('고쳤어요');
-    loadHompy();
-  } catch (e) { toast(e.message, 4500); }
-}
-
-async function deletePost(p) {
-  if (!confirm('이 글을 지울까요? 공감과 댓글도 같이 지워져요.')) return;
-  try {
-    await sb(`ig_posts?id=eq.${enc(p.id)}`, { method: 'DELETE', prefer: 'return=minimal' });
-    toast('지웠어요');
-    loadHompy();
-  } catch (e) { toast(e.message, 4500); }
-}
-
-async function redrawPost(p, prompt) {
-  state.hompyBusy.add(p.id);
-  renderHompy();
-  toast('다시 그리는 중이에요');
-  try {
-    await updateFile(HOMPY_PATH, EMPTY_HOMPY, (x) => {
-      x.requests = x.requests || {};
-      x.requests[p.id] = { prompt: prompt || '', at: new Date().toISOString() };
-      return x;
-    }, 'hompy: redraw request');
-    const run = await runTask('redraw', 'post:' + p.id);
-    toast(run.conclusion === 'success' ? '새 그림으로 바꿨어요' : '다시 그리지 못했어요 (Actions 탭 확인)', 4000);
-  } catch (e) { toast(e.message, 4500); }
-  state.hompyBusy.delete(p.id);
-  await loadHompy();
-}
-
-async function hompyTask(task, message, key = task) {
-  if (state.hompyBusy.has(key)) return;
-  state.hompyBusy.add(key);
-  renderHompy();
-  toast(message, 3000);
-  try {
-    const run = await runTask(task);
-    toast(run.conclusion === 'success' ? '끝났어요' : '작업이 실패했어요 (Actions 탭 확인)', 3500);
-  } catch (e) { toast(e.message, 4500); }
-  state.hompyBusy.delete(key);
-  await loadHompy();
-}
-
-async function requestByAddr(raw) {
-  const addr = (raw || '').trim().toLowerCase().replace(/^@/, '');
-  if (!addr) return;
-  if (addr === state.config.hompy.addr) { toast('보민 홈피 주소예요'); return; }
-  try {
-    const rows = await sb(`ig_homes?select=*&addr=eq.${enc(addr)}`);
-    if (!rows || !rows.length) { toast('그 주소의 홈피를 찾을 수 없어요'); return; }
-    requestFriend(rows[0]);
-  } catch (e) { toast(sbReason(e.message), 4500); }
-}
-
-// 보민과 그 홈피 사이의 일촌 줄 (서버에서 바로 확인)
-async function findRelation(targetId) {
-  const me = enc(homeId()), you = enc(targetId);
-  const [a, b] = await Promise.all([
-    sb(`ig_friends?select=*&from_home=eq.${me}&to_home=eq.${you}`),
-    sb(`ig_friends?select=*&from_home=eq.${you}&to_home=eq.${me}`),
-  ]);
-  const rows = [...(a || []), ...(b || [])];
-  return rows.find((f) => f.status === 'ok') || rows.find((f) => f.from_home === targetId) || rows[0] || null;
-}
-
-// target: ig_homes 한 줄 (id, app, name)
-async function requestFriend(target) {
-  const h = state.config.hompy;
-  if (target.id === homeId()) { toast('보민 홈피예요'); return; }
-  let rel;
-  try { rel = await findRelation(target.id); } catch (e) { toast(sbReason(e.message), 5000); return; }
-  if (rel && rel.status === 'ok') { toast('이미 일촌이에요'); loadHompy(); return; }
-  if (rel && rel.from_home === target.id) {   // 상대가 먼저 신청함 → 그걸 수락
-    toast(`${target.name || target.id}님이 먼저 신청했어요. 수락할게요.`);
-    acceptFriend(rel);
-    return;
-  }
-  if (rel) { toast('이미 신청하고 기다리는 중이에요'); loadHompy(); return; }
-  const nick = await promptModal(`${target.name || target.id}에게 일촌 신청`, h.nick || '', {
-    rows: 1, okLabel: '신청', hint: '보민 쪽 일촌명을 적어 주세요. (상대가 보민을 부를 이름)',
-  });
-  if (nick == null) return;
-  try {
-    await sb('ig_friends', {
-      method: 'POST', prefer: 'return=minimal',
-      body: {
-        id: `${h.app}_f${uid()}`, space: h.space,
-        from_home: homeId(), from_app: h.app, from_name: state.config.character_name, from_nick: nick.trim(),
-        to_home: target.id, to_app: target.app || target.id.split(':')[0], to_name: target.name || '',
-        msg: '', status: 'wait', at: new Date().toISOString(),
-      },
-    });
-    toast(target.app === 'cherrytalk' && target.id !== CHERRY_HOME ? '일촌 신청을 보냈어요. 체리톡이 곧 받아 줄 거예요.' : '일촌 신청을 보냈어요');
-    loadHompy();
-  } catch (e) { toast(sbReason(e.message), 5000); }
-}
-
-async function acceptFriend(f) {
-  const nick = await promptModal('일촌 수락', state.config.hompy.nick || '', {
-    rows: 1, okLabel: '수락', hint: `${f.from_name || f.from_home}님에게 보일 보민 쪽 일촌명을 적어 주세요.`,
-  });
-  if (nick == null) return;
-  try {
-    await sb(`ig_friends?id=eq.${enc(f.id)}`, {
-      method: 'PATCH', prefer: 'return=minimal',
-      body: { status: 'ok', to_nick: nick.trim(), to_name: state.config.character_name },
-    });
-    toast('일촌이 됐어요');
-    loadHompy();
-  } catch (e) { toast(sbReason(e.message), 5000); }
-}
-
-async function dropFriend(f, question) {
-  if (!confirm(question)) return;
-  try {
-    await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'DELETE', prefer: 'return=minimal' });
-    loadHompy();
-  } catch (e) { toast(sbReason(e.message), 5000); }
-}
 
 /* ========== 처음 설정 ========== */
 async function startSetup() {
@@ -1507,9 +935,9 @@ function bind() {
   };
 
   $('open-settings').onclick = openSettings;
-  $('open-hompy').onclick = openHompy;
-  $('close-hompy').onclick = () => show('chat');
-  $('reload-hompy').onclick = loadHompy;
+  $('open-hompy').onclick = () => Cy.open();
+  $('close-hompy').onclick = () => Cy.back();
+  $('reload-hompy').onclick = () => Cy.reload();
   $('viewer').onclick = () => { $('viewer').hidden = true; $('viewer-img').src = ''; };
   document.querySelectorAll('input[type=color][data-for]').forEach((c) => {
     c.addEventListener('input', () => { $(c.dataset.for).value = c.value; });
