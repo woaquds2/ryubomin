@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#f7e8f1">
+  <meta name="theme-color" content="#f6faeb">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -15,11 +15,42 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- 스티커 그림 (직접 그린 것) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="st-heart" viewBox="0 0 64 58">
+      <path d="M32 56S3 38 3 18C3 8.6 10.4 2 19 2c6 0 10.6 3.2 13 7.6C34.4 5.2 39 2 45 2c8.6 0 16 6.6 16 16 0 20-29 38-29 38Z" fill="#f29a3f" stroke="#fff" stroke-width="3"/>
+      <path d="M32 47S11 33.6 11 19.5C11 13.6 15.4 9.5 20.2 9.5c4.6 0 8.6 3.4 11.8 8 3.2-4.6 7.2-8 11.8-8 4.8 0 9.2 4.1 9.2 10 0 14.1-21 27.5-21 27.5Z" fill="none" stroke="#fff" stroke-width="1.6" stroke-dasharray="3 3" opacity=".9"/>
+    </symbol>
+    <symbol id="st-star" viewBox="0 0 64 62">
+      <path d="M32 3l8.6 18.4 20 2.4-14.8 13.8 4 19.8L32 47.6 14.2 57.4l4-19.8L3.4 23.8l20-2.4Z" fill="#c9e08f" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="st-sparkle" viewBox="0 0 48 48">
+      <path d="M24 2c2 12 10 20 22 22-12 2-20 10-22 22C22 34 14 26 2 24 14 22 22 14 24 2Z" fill="#fff3d6" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="st-strawberry" viewBox="0 0 56 64">
+      <path d="M28 62C14 62 4 46 4 30c0-8 7-12 13-12 4 0 7 1.4 11 1.4S35 18 39 18c6 0 13 4 13 12 0 16-10 32-24 32Z" fill="#e8606f" stroke="#fff" stroke-width="3"/>
+      <g fill="#ffe7a8"><ellipse cx="18" cy="31" rx="1.6" ry="2.4"/><ellipse cx="28" cy="29" rx="1.6" ry="2.4"/><ellipse cx="38" cy="31" rx="1.6" ry="2.4"/><ellipse cx="22" cy="41" rx="1.6" ry="2.4"/><ellipse cx="34" cy="41" rx="1.6" ry="2.4"/><ellipse cx="28" cy="51" rx="1.6" ry="2.4"/><ellipse cx="14" cy="42" rx="1.4" ry="2.2"/><ellipse cx="42" cy="42" rx="1.4" ry="2.2"/></g>
+      <path d="M28 20c-5-1-12-1-16 3 4-6 9-8 13-8-2-4-1-9 3-12 1 4 1 8 0 12 4 0 9 2 13 8-4-4-9-4-13-3Z" fill="#7fb24a" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="st-cherry" viewBox="0 0 64 64">
+      <path d="M20 44C24 28 30 14 40 6M44 46C42 30 42 16 40 6" fill="none" stroke="#6e9a3a" stroke-width="3" stroke-linecap="round"/>
+      <path d="M40 6c6-4 16-3 20 2-6 4-14 4-20-2Z" fill="#9ccc5e" stroke="#fff" stroke-width="2"/>
+      <circle cx="18" cy="48" r="13" fill="#e2525f" stroke="#fff" stroke-width="3"/>
+      <circle cx="45" cy="49" r="13" fill="#e2525f" stroke="#fff" stroke-width="3"/>
+      <ellipse cx="13" cy="43" rx="3.5" ry="2.2" fill="#fff" opacity=".7"/><ellipse cx="40" cy="44" rx="3.5" ry="2.2" fill="#fff" opacity=".7"/>
+    </symbol>
+    <symbol id="st-button" viewBox="0 0 60 60">
+      <circle cx="30" cy="30" r="27" fill="#bcd77e" stroke="#fff" stroke-width="3"/>
+      <circle cx="30" cy="30" r="19" fill="none" stroke="#a5c466" stroke-width="2.5"/>
+      <g fill="#8eae52"><circle cx="24" cy="24" r="3.4"/><circle cx="36" cy="24" r="3.4"/><circle cx="24" cy="36" r="3.4"/><circle cx="36" cy="36" r="3.4"/></g>
+      <path d="M24 24l12 12M36 24 24 36" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
+    </symbol>
+  </svg>
 
   <!-- 처음 설정 화면 -->
   <section id="setup" class="screen" hidden>
     <div class="setup-card">
-      <div class="setup-logo">💌</div>
+      <div class="setup-logo"><svg aria-hidden="true"><use href="#st-heart"/></svg></div>
       <h1>처음 설정</h1>
       <p class="hint">세 가지 모두 이 기기에만 저장돼요.</p>
 
@@ -47,10 +78,18 @@
 
   <!-- 채팅 화면 -->
   <section id="chat" class="screen" hidden>
+    <div class="decor" aria-hidden="true">
+      <svg class="d1" viewBox="0 0 64 58"><use href="#st-heart"/></svg>
+      <svg class="d2" viewBox="0 0 64 62"><use href="#st-star"/></svg>
+      <svg class="d3" viewBox="0 0 56 64"><use href="#st-strawberry"/></svg>
+      <svg class="d4" viewBox="0 0 60 60"><use href="#st-button"/></svg>
+      <svg class="d5" viewBox="0 0 48 48"><use href="#st-sparkle"/></svg>
+      <svg class="d6" viewBox="0 0 64 64"><use href="#st-cherry"/></svg>
+    </div>
     <header class="topbar">
       <div class="topbar-title">
         <img id="top-avatar" class="avatar small" alt="">
-        <span id="top-name">보민</span>
+        <span class="nametag"><span class="nt-hello">HELLO, I'M</span><span id="top-name" class="nt-name">보민</span></span>
       </div>
       <div class="row tight">
         <button id="open-hompy" class="icon-btn" type="button" aria-label="미니홈피">
