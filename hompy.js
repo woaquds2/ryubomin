@@ -500,7 +500,7 @@ function shadow(L) {
   if (!cyHost) {
     cyHost = document.createElement('div'); cyHost.className = 'cyhost';
     cySR = cyHost.attachShadow({ mode: 'open' });
-    cySR.innerHTML = '<link rel="stylesheet" href="cy/skin.css?v=1"><link rel="stylesheet" href="cy/kitsch.css?v=14"><link rel="stylesheet" href="cy/navy.css?v=14"><style>' + CYX + '</style><div class="cyw"></div>';
+    cySR.innerHTML = '<link rel="stylesheet" href="cy/skin.css?v=1"><link rel="stylesheet" href="cy/kitsch.css?v=17"><link rel="stylesheet" href="cy/navy.css?v=14"><style>' + CYX + '</style><div class="cyw"></div>';
     $q('link', cySR).onload = () => { if (skinOn()) fit(); };
     cySR.addEventListener('click', (e) => {
       const mm = e.target.closest('.gb-write .mm');

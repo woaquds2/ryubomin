@@ -448,7 +448,7 @@ label.check.small { font-size: 13px; margin: 0; }
 .kwxs { font-size: 8.5px; font-weight: 500; color: #7f9a62; }
 .kwxl { left: 50%; top: 38px; transform: translateX(-50%) rotate(-3deg); font-family: "Dela Gothic One", "Noto Sans JP", sans-serif; font-weight: 900; font-size: 30px; letter-spacing: -2px; color: #8dbb5c; }
 .kwtag { right: 74px; top: 6px; width: 28px; height: 28px; border-radius: 50%; background: #efb7a4; color: #fffaf0; font-size: 11px; display: flex; align-items: center; justify-content: center; transform: rotate(-10deg); }
-.kwkan { right: 18px; top: 34px; font-family: "Dela Gothic One", serif; font-size: 44px; font-weight: 900; color: #e9b98a; }
+.kwkan { right: 18px; top: 34px; font-family: "Noto Serif CJK JP", "Noto Serif JP", "Hiragino Mincho ProN", serif; font-size: 44px; font-weight: 900; color: #e9b98a; }
 .kwm .k1 { left: -38px; top: -30px; height: 110px; transform: rotate(-62deg); filter: none; }
 .kwm .k2 { left: 38px; top: -22px; height: 36px; }
 .kwm .k3 { right: -14px; top: -34px; height: 62px; transform: rotate(8deg); }
