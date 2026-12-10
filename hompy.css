@@ -519,3 +519,6 @@ label.check.small { font-size: 13px; margin: 0; }
 .cy2.nv .igdesc, .cy2.nv .igph { background: #e3e5ec !important; color: var(--nv2) !important; border-radius: 0 !important; }
 .cy2.nv .fdc, .cy2.nv .c2feed > article { border-radius: 0 !important; border: 1px solid var(--nv) !important; background: #fbfbf9 !important; box-shadow: none !important; }
 .cy2.nv .fdp, .cy2.nv .fdp .igph { border-radius: 0 !important; }
+
+.frp .frid { font-size: 11px; color: var(--sub, #888); margin: 2px 0 8px; word-break: break-all; }
+.frp .frid b { font-weight: 600; }

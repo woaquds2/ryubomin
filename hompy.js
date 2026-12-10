@@ -22,6 +22,9 @@ const SPACE = () => String(H().space || '').trim();
 const ME = () => APP() + ':me';
 const BOMIN = () => APP() + ':bomin';
 const ours = (h) => h === ME() || h === BOMIN();
+const myApps = () => [APP(), ...(H().old_apps || [])].filter(Boolean);
+/* 예전 앱 이름으로 된 우리 홈 아이디 (앱 이름을 새로 만들기 전 주소) */
+const oldOurs = (h) => { const [a, k] = String(h || '').split(':'); return a !== APP() && myApps().includes(a) && (k === 'me' || k === 'bomin'); };
 const hkey = (h) => (h === ME() ? 'me' : h === BOMIN() ? 'bomin' : null);
 const myCfg = (h) => ((H().homes || {})[hkey(h)] || {});
 const isMob = (h) => /:mob:/.test(String(h || ''));
@@ -158,9 +161,9 @@ function mmImg(h) {
 
 /* ---------- 서버 ---------- */
 const SPACE_OK = /^[A-Za-z0-9!@$&'()*+,;=:._-]+$/;
-async function sb(path, { method = 'GET', body, prefer } = {}) {
+async function sb(path, { method = 'GET', body, prefer, app } = {}) {
   if (!SPACE_OK.test(SPACE() || '')) throw new Error('공유 암호에 한글이나 띄어쓰기가 있으면 보낼 수 없어요. 영문·숫자로 된 암호로 체리톡 주인과 맞춰 주세요.');
-  const headers = { apikey: SB_KEY, 'x-space': SPACE(), 'x-app': APP(), 'Content-Type': 'application/json' };
+  const headers = { apikey: SB_KEY, 'x-space': SPACE(), 'x-app': app || APP(), 'Content-Type': 'application/json' };
   if (prefer) headers.Prefer = prefer;
   const res = await fetch(SB_URL + '/rest/v1/' + path, { method, headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined });
   const text = await res.text();
@@ -253,10 +256,14 @@ async function housekeeping() {
       await sb(`ig_friends?id=eq.${enc(id)}`, { method: 'PATCH', prefer: 'return=minimal', body: upd });
       if (pair) Object.assign(pair, upd); else cy.friends.push({ id, from_home: ME(), from_app: APP(), to_home: BOMIN(), to_app: APP(), status: 'ok' });
     }
-    if (H().auto_accept) {
+    {
+    const n = cy.friends.filter((x) => x.status === 'wait' && x.to_home === ME() && !ours(x.from_home)).length;
+    if (n && !housekeeping.told) { housekeeping.told = true; toast(`나희 홈피에 일촌 신청이 ${n}개 왔어요. 일촌 → 일촌 관리에서 받을 수 있어요.`, 4500); }
+  }
+  if (H().auto_accept) {
       for (const f of cy.friends.filter((x) => x.status === 'wait' && x.to_home === BOMIN())) {
         const upd = { status: 'ok', to_nick: info(BOMIN()).nick, to_name: nm(BOMIN()) };
-        await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: upd });
+        await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: upd, app: f.to_app || APP() });
         Object.assign(f, upd);
         toast(`${f.from_name || nm(f.from_home)}님과 보민이 일촌이 됐어요`);
       }
@@ -300,10 +307,12 @@ async function syncAll() {
   } catch (e) {
     if (e.rls !== 'space') throw e;
     // 같은 아이디 줄이 예전 공유 암호(다른 공간)로 서버에 남아 있으면 덮어쓸 수 없다 → 앱 이름을 새로 만들어 새 줄로 올린다
+    const before = APP();
     await ensureAppName(true);
     try {
       for (const h of [ME(), BOMIN()]) await syncHome(h);
     } catch (e2) {
+      try { await restoreAppName(before); } catch { /* 되돌리기 실패해도 원래 오류를 보여 준다 */ }
       if (e2.rls === 'space') e2.message = '서버가 새 홈피 줄도 막았어요 (권한). 공유 암호가 체리톡과 글자 하나까지 똑같은지 확인하고, 그래도 안 되면 체리톡 주인에게 ig_homes 정책을 확인해 달라고 해 주세요.';
       throw e2;
     }
@@ -926,6 +935,7 @@ function friendsPage() {
   const pairOurs = (f) => ours(f.from_home) && ours(f.to_home);
   const other = (f) => (ours(f.from_home) ? { h: f.to_home, n: f.to_name, k: f.to_nick, mine: f.from_home } : { h: f.from_home, n: f.from_name, k: f.from_nick, mine: f.to_home });
   const inq = F.filter((f) => f.status === 'wait' && ours(f.to_home) && !pairOurs(f));
+  const oldq = cy.friends.filter((f) => f.status === 'wait' && oldOurs(f.to_home) && !ours(f.from_home));
   const outq = F.filter((f) => f.status === 'wait' && ours(f.from_home) && !pairOurs(f));
   const ok = F.filter((f) => f.status === 'ok' && !pairOurs(f));
   const rel = (mine, h) => F.some((f) => (f.from_home === mine && f.to_home === h) || (f.to_home === mine && f.from_home === h));
@@ -936,6 +946,8 @@ function friendsPage() {
   panel.innerHTML = '<div class="sheet-title">일촌 관리</div><div class="frp">'
     + '<form class="fradd"><input placeholder="홈피 주소로 일촌신청" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="submit">신청</button></form>'
     + (cy.errs.friends ? `<p class="cyerr">${esc(cy.errs.friends)}</p>` : '')
+    + `<p class="frid">우리 홈피 아이디 · 나희 <b>${esc(ME())}</b> · 보민 <b>${esc(BOMIN())}</b></p>`
+    + (oldq.length ? '<h4>예전 주소로 온 신청</h4>' + oldq.map((f) => row(f.from_home, f.from_name || nm(f.from_home), `${esc(f.to_home)} 앞으로 왔어요 · 지금 주소로 다시 신청해 달라고 해 주세요`, `<button type="button" data-frold="${esc(f.id)}">지우기</button>`)).join('') : '')
     + (inq.length ? '<h4>받은 신청</h4>' + inq.map((f) => row(f.from_home, f.from_name || nm(f.from_home), `${whose(f.to_home)}에게${f.from_nick ? ' · 일촌명 ' + f.from_nick : ''}${f.msg ? ' · ' + f.msg : ''}`, `<button type="button" class="pri" data-frok="${esc(f.id)}">수락</button><button type="button" data-frdel="${esc(f.id)}">거절</button>`)).join('') : '')
     + (outq.length ? '<h4>보낸 신청</h4>' + outq.map((f) => row(f.to_home, f.to_name || nm(f.to_home), `${whose(f.from_home)}가 · 기다리는 중`, `<button type="button" data-frdel="${esc(f.id)}">취소</button>`)).join('') : '')
     + '<h4>일촌</h4>' + (ok.length ? ok.map((f) => { const o = other(f); return row(o.h, o.n || nm(o.h), `${whose(o.mine)}의 일촌${o.k ? ' · ' + o.k : ''}`, `<button type="button" data-frgo="${esc(o.h)}">홈피</button><button type="button" data-frdel="${esc(f.id)}">끊기</button>`); }).join('') : '<div class="cye">아직 일촌이 없어요</div>')
@@ -953,8 +965,9 @@ function friendsPage() {
   panel.onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     try {
-      if (b.dataset.frok) { const f = cy.friends.find((x) => x.id === b.dataset.frok); const nick = await promptModal('일촌명 정하기', info(f.to_home).nick || '', { rows: 1, okLabel: '수락', hint: `${f.from_name || nm(f.from_home)}님에게 보일 일촌명` }); if (nick == null) return; await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: { status: 'ok', to_nick: nick.trim().slice(0, 12), to_name: nm(f.to_home) } }); toast('일촌이 됐어요'); }
+      if (b.dataset.frok) { const f = cy.friends.find((x) => x.id === b.dataset.frok); const nick = await promptModal('일촌명 정하기', info(f.to_home).nick || '', { rows: 1, okLabel: '수락', hint: `${f.from_name || nm(f.from_home)}님에게 보일 일촌명` }); if (nick == null) return; await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: { status: 'ok', to_nick: nick.trim().slice(0, 12), to_name: nm(f.to_home) }, app: f.to_app || appOf(f.to_home) }); toast('일촌이 됐어요'); }
       else if (b.dataset.frdel) { if (!confirm('정말 할까요?')) return; await sb(`ig_friends?id=eq.${enc(b.dataset.frdel)}`, { method: 'DELETE', prefer: 'return=minimal' }); }
+      else if (b.dataset.frold) { const f = cy.friends.find((x) => x.id === b.dataset.frold); if (!confirm('이 신청을 지울까요?')) return; await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'DELETE', prefer: 'return=minimal', app: f.to_app || appOf(f.to_home) }); }
       else if (b.dataset.frgo) { closeOverlay(); go(b.dataset.frgo, 'home'); return; }
       else if (b.dataset.frreq) { request(b.dataset.frreq); return; }
       else return;
@@ -1006,5 +1019,5 @@ function bind() {
 document.addEventListener('DOMContentLoaded', bind);
 if (document.readyState !== 'loading') bind();
 
-window.Cy = { toChat: () => show('chat'), open, reload, back, syncAll, render, setBominAvatar };
+window.Cy = { toChat: () => show('chat'), friends: () => friendsPage(), open, reload, back, syncAll, render, setBominAvatar };
 })();

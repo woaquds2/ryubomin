@@ -70,13 +70,23 @@ function makeAppName() {
   for (let i = 1; i < 8; i++) s += an[r[i] % 36];
   return s;
 }
+async function restoreAppName(old) {
+  state.config = await updateFile(CONFIG_PATH, DEFAULT_CONFIG, (c) => {
+    const m = mergeConfig(c);
+    m.hompy.app = old; m.hompy.old_apps = (m.hompy.old_apps || []).filter((a) => a !== old);
+    return m;
+  }, 'config: app name back');
+}
 async function ensureAppName(force = false) {
   if (!force && appNameOk(state.config.hompy.app)) return;
   const old = state.config.hompy.app, name = makeAppName();
   state.config = await updateFile(CONFIG_PATH, DEFAULT_CONFIG, (c) => {
     const m = mergeConfig(c);
     // 다른 기기가 먼저 새 이름을 만들었으면 그걸 쓴다
-    if (force ? m.hompy.app === old : !appNameOk(m.hompy.app)) m.hompy.app = name;
+    if (force ? m.hompy.app === old : !appNameOk(m.hompy.app)) {
+      if (appNameOk(m.hompy.app)) m.hompy.old_apps = [...new Set([...(m.hompy.old_apps || []), m.hompy.app])].slice(-5);
+      m.hompy.app = name;
+    }
     return m;
   }, 'config: app name');
 }
