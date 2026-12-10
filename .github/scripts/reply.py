@@ -384,6 +384,8 @@ class Hompy:
     def __init__(self, cfg):
         h = cfg["hompy"]
         self.space = (h.get("space") or "").strip()
+        if self.space and not re.fullmatch(r"[A-Za-z0-9!@$&'()*+,;=:._-]+", self.space):
+            raise TaskError("공유 암호에 한글이나 띄어쓰기가 있어서 보낼 수 없어요. 영문·숫자로 바꿔 주세요.")
         self.app = (h.get("app") or "").strip()
         self.home = f"{self.app}:bomin"
         self.name = cfg["character_name"]
@@ -406,15 +408,19 @@ class Hompy:
     def upload(self, name, jpg: bytes):
         sp = urllib.parse.quote(self.space, safe="")
         url = f"{SB_URL}/storage/v1/object/ig/{sp}/{name}"
-        headers = {"apikey": SB_KEY, "Content-Type": "image/jpeg", "x-upsert": "true",
-                   "x-space": self.space, "x-app": self.app, "User-Agent": USER_AGENT}
-        req = urllib.request.Request(url, data=jpg, method="POST", headers=headers)
-        try:
-            with urllib.request.urlopen(req, timeout=120) as r:
-                r.read()
-        except urllib.error.HTTPError as e:
-            raise TaskError(f"사진 올리기 실패 {e.code}: {e.read().decode('utf-8', 'replace')[:200]}")
-        return f"{SB_URL}/storage/v1/object/public/ig/{sp}/{name}"
+        base = {"apikey": SB_KEY, "Content-Type": "image/jpeg", "x-upsert": "true", "User-Agent": USER_AGENT}
+        tries = [base, {**base, "x-space": self.space, "x-app": self.app},
+                 {**base, "x-space": self.space, "x-app": self.app, "Authorization": "Bearer " + SB_KEY}]
+        last = ""
+        for headers in tries:
+            req = urllib.request.Request(url, data=jpg, method="POST", headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    r.read()
+                return f"{SB_URL}/storage/v1/object/public/ig/{sp}/{name}"
+            except urllib.error.HTTPError as e:
+                last = f"{e.code}: {e.read().decode('utf-8', 'replace')[:200]}"
+        raise TaskError(f"사진 올리기 실패 {last}")
 
 
 def q(v):
