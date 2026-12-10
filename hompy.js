@@ -481,7 +481,7 @@ function shadow(L) {
   if (!cyHost) {
     cyHost = document.createElement('div'); cyHost.className = 'cyhost';
     cySR = cyHost.attachShadow({ mode: 'open' });
-    cySR.innerHTML = '<link rel="stylesheet" href="cy/skin.css?v=1"><link rel="stylesheet" href="cy/kitsch.css?v=1"><style>' + CYX + '</style><div class="cyw"></div>';
+    cySR.innerHTML = '<link rel="stylesheet" href="cy/skin.css?v=1"><link rel="stylesheet" href="cy/kitsch.css?v=13"><style>' + CYX + '</style><div class="cyw"></div>';
     $q('link', cySR).onload = () => { if (skinOn()) fit(); };
     cySR.addEventListener('click', (e) => {
       const mm = e.target.closest('.gb-write .mm');
@@ -832,7 +832,7 @@ function editHome(h) {
   $q('.cypre', w).onclick = (e) => {
     const b = e.target.closest('[data-pre]'); if (!b) return; const p = CYPRE[+b.dataset.pre];
     cs = { skin: p[1], point: p[2], cover: p[3] || '' };
-    if (p[4]) { th = p[4]; v('igeTh').value = p[4]; }
+    if (p[4]) { /* 색만 원래대로, 스킨은 그대로 */ }
     v('igeSkin').value = p[1] || '#95bbea'; v('igePoint').value = p[2] || '#930501'; v('igeCover').value = p[3] || '#e6e6e6';
     w.querySelectorAll('[data-pre]').forEach((x) => x.classList.toggle('on', x === b));
   };
