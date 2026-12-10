@@ -238,7 +238,6 @@ async function load() {
     cy.loaded = true;
     await housekeeping();
   } finally {
-    loading = false;
   }
 }
 
@@ -296,7 +295,20 @@ async function syncAll() {
     if (H().enabled && SPACE() && !appNameOk(APP())) await ensureAppName();
     if (!ready()) return;
   }
-  for (const h of [ME(), BOMIN()]) await syncHome(h);
+  try {
+    for (const h of [ME(), BOMIN()]) await syncHome(h);
+  } catch (e) {
+    if (e.rls !== 'space') throw e;
+    // 같은 아이디 줄이 예전 공유 암호(다른 공간)로 서버에 남아 있으면 덮어쓸 수 없다 → 앱 이름을 새로 만들어 새 줄로 올린다
+    await ensureAppName(true);
+    try {
+      for (const h of [ME(), BOMIN()]) await syncHome(h);
+    } catch (e2) {
+      if (e2.rls === 'space') e2.message = '서버가 새 홈피 줄도 막았어요 (권한). 공유 암호가 체리톡과 글자 하나까지 똑같은지 확인하고, 그래도 안 되면 체리톡 주인에게 ig_homes 정책을 확인해 달라고 해 주세요.';
+      throw e2;
+    }
+    toast('예전 공유 암호로 올라간 홈피와 겹쳐서, 새 홈피 주소로 다시 올렸어요.', 5000);
+  }
 }
 /* 설정에서 보민 프사를 바꾸면 홈피 프사도 */
 async function setBominAvatar(dataUrl) {
