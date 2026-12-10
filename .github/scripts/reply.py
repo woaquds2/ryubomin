@@ -328,8 +328,62 @@ def negative(cfg):
     return NEG_BASE + (", " + extra if extra else "")
 
 
+def char_list(cfg):
+    """설정의 이름 붙은 캐릭터 태그 목록. 예전 '캐릭터 태그' 칸은 보민 것으로 본다."""
+    out = []
+    for c in cfg.get("nai_chars") or []:
+        name, tags = (c.get("name") or "").strip(), (c.get("tags") or "").strip().strip(",").strip()
+        if name and tags:
+            out.append({"name": name, "tags": tags})
+    if not out and (cfg.get("nai_char") or "").strip():
+        out.append({"name": cfg.get("character_name") or "류보민", "tags": cfg["nai_char"].strip()})
+    return out
+
+
+def name_hit(name, text):
+    if name in text:
+        return True
+    return len(name) == 3 and name[1:] in text    # '보민이', '나희가' 처럼 성 빼고 불러도
+
+
+def chars_in(cfg, desc):
+    return [c for c in char_list(cfg) if name_hit(c["name"], desc or "")]
+
+
+def to_tags_named(cfg, desc, found):
+    """설명에 이름이 나온 캐릭터들 → 'base | 캐릭터1 | 캐릭터2' 프롬프트."""
+    names = ", ".join(c["name"] for c in found)
+    ask = f"""그림 설명을 NovelAI(danbooru 태그) 프롬프트 재료로 바꿔. 영어 태그만.
+그림 설명: {desc}
+나오는 사람: {names}
+JSON 하나만 출력:
+{{"count": "1boy, 1girl 처럼 사람 수 태그", "scene": "장소·구도·분위기·소품 태그(사람 외모 빼고)", "chars": {{"이름": "그 사람의 성별 태그(boy/girl) + 동작·자세·표정 태그 1~5개"}}}}
+- chars에는 위 '나오는 사람' 이름을 글자 그대로 키로 써.
+- 머리·눈·옷 같은 외모 태그는 넣지 마 (따로 붙여).
+- 표정은 상황에 맞게. 늘 웃는 얼굴로 그리지 마.
+- 노출이나 성적인 태그는 절대 넣지 마. 그림체·품질 태그도 넣지 마."""
+    raw = ask_one(cfg, "너는 이미지 프롬프트를 만드는 도구야. JSON만 출력해.", ask, max_tokens=500)
+    try:
+        data = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+    except Exception:
+        data = {}
+    one = lambda x: " ".join(str(x or "").split()).strip(" ,`")
+    count = one(data.get("count")) or ", ".join("1boy" for _ in found)
+    scene = one(data.get("scene"))
+    acts = data.get("chars") or {}
+    base = ", ".join(x for x in [style_prefix(cfg), count, scene] if x)
+    parts = [base]
+    for c in found:
+        parts.append(", ".join(x for x in [one(acts.get(c["name"])), c["tags"]] if x))
+    return " | ".join(parts)
+
+
 def to_tags(cfg, desc, who="bomin"):
-    look = (cfg.get("nai_char") or "").strip() or "(외모 태그 없음)"
+    found = chars_in(cfg, desc)
+    if found:
+        return to_tags_named(cfg, desc, found)
+    me_tags = next((c["tags"] for c in char_list(cfg) if c["name"] == (cfg.get("character_name") or "")), "")
+    look = me_tags or (cfg.get("nai_char") or "").strip() or "(외모 태그 없음)"
     if who == "me":
         self_rule = ("- 올린 사람(여자) 본인이 나오는 사진이면 '1girl'을 넣고 얼굴은 안 보이게 "
                      "(from behind, head out of frame, faceless 같은 태그). 외모는 지어내지 마.")
@@ -352,19 +406,26 @@ def nai_draw(cfg, prompt):
     token = os.environ.get("NAI_TOKEN", "").strip()
     if not token:
         raise TaskError("NAI_TOKEN Secret이 비어 있어요.")
-    person = "1boy" in prompt or "1girl" in prompt
-    w, h = (832, 1216) if person else (1024, 1024)
+    parts = [x.strip() for x in prompt.split("|")]
+    base, chars = parts[0], [x for x in parts[1:] if x]
+    person = bool(chars) or any(t in prompt for t in ("1boy", "1girl", "2boys", "2girls"))
+    w, h = ((1216, 832) if len(chars) >= 2 else (832, 1216)) if person else (1024, 1024)
     neg = negative(cfg)
+    xs = [0.5] if len(chars) <= 1 else [round(0.2 + 0.6 * i / (len(chars) - 1), 2) for i in range(len(chars))]
+    ccap = [{"char_caption": c, "centers": [{"x": xs[i], "y": 0.5}]} for i, c in enumerate(chars)]
+    ncap = [{"char_caption": "", "centers": [{"x": xs[i], "y": 0.5}]} for i in range(len(chars))]
+    flat = ", ".join([base] + chars)
     body = {
-        "input": prompt, "model": NAI_MODEL, "action": "generate",
+        "input": flat, "model": NAI_MODEL, "action": "generate",
         "parameters": {
             "params_version": 3, "width": w, "height": h, "scale": 5, "steps": 28,
             "sampler": "k_euler_ancestral", "noise_schedule": "karras", "cfg_rescale": 0,
             "n_samples": 1, "ucPreset": 0, "qualityToggle": True,
             "seed": random.randint(1, 2**32 - 1),
             "negative_prompt": neg,
-            "v4_prompt": {"caption": {"base_caption": prompt, "char_captions": []}, "use_coords": False, "use_order": True},
-            "v4_negative_prompt": {"caption": {"base_caption": neg, "char_captions": []}, "legacy_uc": False},
+            "characterPrompts": [{"prompt": c, "uc": "", "center": {"x": xs[i], "y": 0.5}, "enabled": True} for i, c in enumerate(chars)],
+            "v4_prompt": {"caption": {"base_caption": base, "char_captions": ccap}, "use_coords": len(chars) >= 2, "use_order": True},
+            "v4_negative_prompt": {"caption": {"base_caption": neg, "char_captions": ncap}, "legacy_uc": False},
         },
     }
     data = json.dumps(body).encode()
