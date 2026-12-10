@@ -46,7 +46,7 @@ SB_URL = "https://yhvigzldqvtvrodzzlut.supabase.co"
 SB_KEY = "sb_publishable_EP9sLwdQilOYFyFy5hAs1Q_ssqNMW3z"
 
 DEFAULT_HOMPY = {
-    "enabled": False, "space": "", "app": "bomintalk", "intro": "", "nick": "", "mood": "",
+    "enabled": False, "space": "", "app": "", "addr": "bomin", "intro": "", "nick": "", "mood": "",
     "posts_per_day": 2, "active_start": 10, "active_end": 24, "reply_enabled": True, "avatar_url": "",
 }
 DEFAULT_CONFIG = {
@@ -384,7 +384,7 @@ class Hompy:
     def __init__(self, cfg):
         h = cfg["hompy"]
         self.space = (h.get("space") or "").strip()
-        self.app = (h.get("app") or "bomintalk").strip()
+        self.app = (h.get("app") or "").strip()
         self.home = f"{self.app}:bomin"
         self.name = cfg["character_name"]
         self.avatar = h.get("avatar_url") or ""
@@ -562,8 +562,8 @@ def redraw_chat(msg_id):
 def redraw_post(post_id):
     cfg = load_config()
     hp = Hompy(cfg)
-    if not hp.space:
-        raise TaskError("미니홈피 공유 암호가 설정되지 않았어요.")
+    if not hp.space or not hp.app:
+        raise TaskError("미니홈피 공유 암호나 앱 이름이 설정되지 않았어요.")
     rows = hp.req("GET", f"ig_posts?select=*&id=eq.{q(post_id)}")
     if not rows:
         raise TaskError("그 글을 찾을 수 없어요.")
@@ -747,10 +747,10 @@ def reply_guestbook(cfg, hp, replied, limit=3):
 def task_hompy(force_post=False):
     cfg = load_config()
     h = cfg["hompy"]
-    if not h.get("enabled") or not (h.get("space") or "").strip():
-        print("미니홈피가 꺼져 있거나 공유 암호가 없어요. 끝.")
+    if not h.get("enabled") or not (h.get("space") or "").strip() or not (h.get("app") or "").strip():
+        print("미니홈피가 꺼져 있거나 공유 암호·앱 이름이 없어요. 끝.")
         if force_post:
-            raise TaskError("설정에서 미니홈피를 켜고 공유 암호를 넣어 주세요.")
+            raise TaskError("설정에서 미니홈피를 켜고 공유 암호를 넣은 뒤 저장해 주세요.")
         return
     hp = Hompy(cfg)
     hompy = load_hompy()
