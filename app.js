@@ -270,9 +270,9 @@ const minuteKey = (iso) => dayKey(iso) + ' ' + timeLabel(iso);
 function defaultAvatar(name) {
   const ch = (name || '?').trim().slice(-2, -1) || (name || '?').slice(0, 1);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e3f0c2"/><stop offset="1" stop-color="#fff6e4"/></linearGradient></defs>
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd6e7"/><stop offset="1" stop-color="#d9cff7"/></linearGradient></defs>
     <rect width="100" height="100" fill="url(#g)"/>
-    <text x="50" y="50" dy=".35em" text-anchor="middle" font-size="42" font-family="sans-serif" font-weight="700" fill="#5f8a2c">${ch.replace(/[<&>]/g, '')}</text></svg>`;
+    <text x="50" y="50" dy=".35em" text-anchor="middle" font-size="42" font-family="sans-serif" font-weight="700" fill="#7a5c86">${ch.replace(/[<&>]/g, '')}</text></svg>`;
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 const avatarSrc = () => state.config.avatar || defaultAvatar(state.config.character_name);
