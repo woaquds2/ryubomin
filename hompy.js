@@ -18,6 +18,7 @@ let loading = false;
 /* ---------- 이름 · 아이디 ---------- */
 const H = () => state.config.hompy;
 const APP = () => H().app;
+const SPACE = () => String(H().space || '').trim();
 const ME = () => APP() + ':me';
 const BOMIN = () => APP() + ':bomin';
 const ours = (h) => h === ME() || h === BOMIN();
@@ -28,7 +29,7 @@ const appOf = (h) => String(h).split(':')[0];
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const enc = encodeURIComponent;
 const now = () => new Date().toISOString();
-const ready = () => !!(H().enabled && H().space && APP());
+const ready = () => !!(H().enabled && SPACE() && appNameOk(APP()));
 
 function nm(h) {
   if (h === ME()) return myCfg(h).name || state.config.user_name || '나';
@@ -158,8 +159,8 @@ function mmImg(h) {
 /* ---------- 서버 ---------- */
 const SPACE_OK = /^[A-Za-z0-9!@$&'()*+,;=:._-]+$/;
 async function sb(path, { method = 'GET', body, prefer } = {}) {
-  if (!SPACE_OK.test(H().space || '')) throw new Error('공유 암호에 한글이나 띄어쓰기가 있으면 보낼 수 없어요. 영문·숫자로 된 암호로 체리톡 주인과 맞춰 주세요.');
-  const headers = { apikey: SB_KEY, 'x-space': H().space, 'x-app': APP(), 'Content-Type': 'application/json' };
+  if (!SPACE_OK.test(SPACE() || '')) throw new Error('공유 암호에 한글이나 띄어쓰기가 있으면 보낼 수 없어요. 영문·숫자로 된 암호로 체리톡 주인과 맞춰 주세요.');
+  const headers = { apikey: SB_KEY, 'x-space': SPACE(), 'x-app': APP(), 'Content-Type': 'application/json' };
   if (prefer) headers.Prefer = prefer;
   const res = await fetch(SB_URL + '/rest/v1/' + path, { method, headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined });
   const text = await res.text();
@@ -173,9 +174,9 @@ function reason(status, text) {
   return '미니홈피 서버 오류 ' + status + (text ? ': ' + text.slice(0, 140) : '');
 }
 async function upload(name, blob) {
-  const sp = enc(H().space), url = `${SB_URL}/storage/v1/object/ig/${sp}/${name}`;
+  const sp = enc(SPACE()), url = `${SB_URL}/storage/v1/object/ig/${sp}/${name}`;
   const base = { apikey: SB_KEY, 'Content-Type': 'image/jpeg' };
-  const tries = [{ ...base, 'x-upsert': 'true' }, base, { ...base, 'x-space': H().space, 'x-app': APP() }, { ...base, 'x-space': H().space, 'x-app': APP(), Authorization: 'Bearer ' + SB_KEY }];
+  const tries = [{ ...base, 'x-upsert': 'true' }, base, { ...base, 'x-space': SPACE(), 'x-app': APP() }, { ...base, 'x-space': SPACE(), 'x-app': APP(), Authorization: 'Bearer ' + SB_KEY }];
   let last = '';
   for (const headers of tries) {
     try {
@@ -248,7 +249,7 @@ async function housekeeping() {
     const pair = cy.friends.find((f) => (f.from_home === ME() && f.to_home === BOMIN()) || (f.from_home === BOMIN() && f.to_home === ME()));
     if (!cy.errs.friends && (!pair || pair.status !== 'ok')) {
       const id = pair ? pair.id : `${APP()}_f${uid()}`;
-      if (!pair) await sb('ig_friends', { method: 'POST', prefer: 'return=minimal', body: { id, space: H().space, from_home: ME(), from_app: APP(), from_name: nm(ME()), from_nick: info(ME()).nick, to_home: BOMIN(), to_app: APP(), to_name: nm(BOMIN()), status: 'wait', at: now() } });
+      if (!pair) await sb('ig_friends', { method: 'POST', prefer: 'return=minimal', body: { id, space: SPACE(), from_home: ME(), from_app: APP(), from_name: nm(ME()), from_nick: info(ME()).nick, to_home: BOMIN(), to_app: APP(), to_name: nm(BOMIN()), status: 'wait', at: now() } });
       const upd = { status: 'ok', to_nick: info(pair ? pair.to_home : BOMIN()).nick, to_name: nm(pair ? pair.to_home : BOMIN()) };
       await sb(`ig_friends?id=eq.${enc(id)}`, { method: 'PATCH', prefer: 'return=minimal', body: upd });
       if (pair) Object.assign(pair, upd); else cy.friends.push({ id, from_home: ME(), from_app: APP(), to_home: BOMIN(), to_app: APP(), status: 'ok' });
@@ -266,17 +267,35 @@ async function housekeeping() {
 
 /* 우리 홈 정보 올리기 (기분은 건드리지 않음) */
 async function syncHome(h, extra = {}) {
-  const i = info(h), t = themeCfg(h);
+  const i = info(h), t = themeCfg(h), app = APP();
+  if (!appNameOk(app) || appOf(h) !== app) throw new Error(`홈피 아이디(${h})가 앱 이름(${app})과 맞지 않아요. 설정을 한 번 저장해 주세요.`);
   const row = {
-    id: h, space: H().space, app: APP(), name: nm(h), title: i.title, intro: i.intro, nick: i.nick, sex: i.sex, birth: i.birth,
+    id: h, space: SPACE(), app, name: nm(h), title: i.title, intro: i.intro, nick: i.nick, sex: i.sex, birth: i.birth,
     avatar_url: h === BOMIN() ? (H().avatar_url || '') : (myCfg(h).avatar_url || ''),
     addr: i.addr, theme: t.theme || '', skin: t.skin || '', point: t.point || '', cover: t.cover || '', ...extra,
   };
-  await sb('ig_homes?on_conflict=id', { method: 'POST', body: row, prefer: 'resolution=merge-duplicates,return=minimal' });
+  try {
+    await sb('ig_homes?on_conflict=id', { method: 'POST', body: row, prefer: 'resolution=merge-duplicates,return=minimal' });
+  } catch (e) {
+    if (!/권한/.test(e.message)) throw e;
+    // 왜 막혔는지: 같은 아이디 줄이 우리 공간에 있나?
+    let seen = null;
+    try { seen = (await sb(`ig_homes?id=eq.${enc(h)}&select=id,app`))[0] || null; } catch { /* 읽기도 막히면 아래 메시지 */ }
+    const er = new Error(seen
+      ? (seen.app !== app
+        ? `서버에 같은 아이디(${h}) 줄이 다른 앱 이름(${seen.app})으로 있어서 막혔어요.`
+        : `서버가 막았어요 (권한). 앱 이름 ${app}, 아이디 ${h}는 맞게 보냈어요. 체리톡 주인에게 ig_homes 정책을 확인해 달라고 해 주세요.`)
+      : '서버가 막았어요 (권한). 공유 암호가 체리톡과 똑같은지(대소문자까지) 확인해 주세요.');
+    er.rls = seen ? (seen.app !== app ? 'app' : 'policy') : 'space';
+    throw er;
+  }
   cy.homes[h] = Object.assign({}, cy.homes[h] || {}, row);
 }
 async function syncAll() {
-  if (!ready()) return;
+  if (!ready()) {
+    if (H().enabled && SPACE() && !appNameOk(APP())) await ensureAppName();
+    if (!ready()) return;
+  }
   for (const h of [ME(), BOMIN()]) await syncHome(h);
 }
 /* 설정에서 보민 프사를 바꾸면 홈피 프사도 */
@@ -684,7 +703,7 @@ async function like(id) {
       await sb(`ig_likes?post_id=eq.${enc(id)}&who=eq.${enc(ME())}`, { method: 'DELETE', prefer: 'return=minimal' });
       cy.likes = cy.likes.filter((l) => !(l.post_id === id && l.who === ME()));
     } else {
-      const row = { post_id: id, space: H().space, who: ME(), who_name: nm(ME()) };
+      const row = { post_id: id, space: SPACE(), who: ME(), who_name: nm(ME()) };
       await sb('ig_likes', { method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal', body: row });
       cy.likes.push(row);
     }
@@ -692,7 +711,7 @@ async function like(id) {
   } catch (e) { fail(e); }
 }
 async function addComment(postId, text, toId) {
-  const row = { id: `${APP()}_c${uid()}`, space: H().space, post_id: postId, who: ME(), who_name: nm(ME()), avatar_url: myCfg(ME()).avatar_url || '', text: text.slice(0, 300).replace(/^\s*@\S+\s*/, ''), to_id: toId || null };
+  const row = { id: `${APP()}_c${uid()}`, space: SPACE(), post_id: postId, who: ME(), who_name: nm(ME()), avatar_url: myCfg(ME()).avatar_url || '', text: text.slice(0, 300).replace(/^\s*@\S+\s*/, ''), to_id: toId || null };
   cy.comments.push({ ...row, at: now() }); render();
   try { await sb('ig_comments', { method: 'POST', prefer: 'return=minimal', body: row }); } catch (e) { fail(e); cy.comments = cy.comments.filter((c) => c.id !== row.id); render(); }
 }
@@ -707,7 +726,7 @@ function commentMenu(postId, cid) {
   if (items.length) sheet(nm(c.who) + ': ' + strip(c.text).slice(0, 30), items);
 }
 async function guestAdd(h, text, secret) {
-  const row = { id: `${APP()}_g${uid()}`, space: H().space, host: h, host_app: appOf(h), author: ME(), author_app: APP(), author_name: nm(ME()), avatar_url: myCfg(ME()).avatar_url || '', body: text.slice(0, 400), secret: !!secret, at: now() };
+  const row = { id: `${APP()}_g${uid()}`, space: SPACE(), host: h, host_app: appOf(h), author: ME(), author_app: APP(), author_name: nm(ME()), avatar_url: myCfg(ME()).avatar_url || '', body: text.slice(0, 400), secret: !!secret, at: now() };
   cy.guest.unshift({ id: row.id, host: h, by: ME(), text: row.body, at: row.at, secret: row.secret, hidden: false, reply: null }); render();
   try { await sb('ig_guest', { method: 'POST', prefer: 'return=minimal', body: row }); } catch (e) { fail(e); load().then(render); }
 }
@@ -728,7 +747,7 @@ async function guestReply(id) {
   try { await sb(`ig_guest?id=eq.${enc(id)}`, { method: 'PATCH', prefer: 'return=minimal', body: { reply: g.reply.text, reply_at: g.reply.at } }); } catch (e) { fail(e); load().then(render); }
 }
 async function ilAdd(h, nick, text) {
-  const row = { id: `${APP()}_i${uid()}`, space: H().space, host: h, host_app: appOf(h), author: ME(), author_app: APP(), author_name: nm(ME()), nick: nick.slice(0, 12), body: text.slice(0, 45), at: now() };
+  const row = { id: `${APP()}_i${uid()}`, space: SPACE(), host: h, host_app: appOf(h), author: ME(), author_app: APP(), author_name: nm(ME()), nick: nick.slice(0, 12), body: text.slice(0, 45), at: now() };
   cy.ilchon = cy.ilchon.filter((i) => !(i.host === h && i.by === ME()));
   cy.ilchon.unshift({ id: row.id, host: h, by: ME(), text: row.body, nick: row.nick, at: row.at }); render();
   try { await sb('ig_ilchon?on_conflict=host,author', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: row }); } catch (e) { fail(e); load().then(render); }
@@ -813,7 +832,7 @@ function compose() {
     const id = `${APP()}_p${uid()}`;
     let img = '';
     if (file) { try { img = await upload(id + '.jpg', await fileToJpeg(file)); } catch (e) { fail(e); if (!desc && !caption) return; } }
-    const row = { id, space: H().space, app: APP(), author: ME(), author_name: nm(ME()), avatar_url: myCfg(ME()).avatar_url || '', at: now(), caption: caption || desc || '사진', descr: img ? '' : desc, img_url: img, story: false };
+    const row = { id, space: SPACE(), app: APP(), author: ME(), author_name: nm(ME()), avatar_url: myCfg(ME()).avatar_url || '', at: now(), caption: caption || desc || '사진', descr: img ? '' : desc, img_url: img, story: false };
     try { await sb('ig_posts', { method: 'POST', prefer: 'return=minimal', body: row }); } catch (e) { fail(e); return; }
     cy.posts.unshift(postOf(row)); go(ME(), 'photo', true); toast('올렸어요');
     if (draw) redraw(postOf(row), '');
@@ -941,7 +960,7 @@ function friendsPage() {
         else {
           const nick = await promptModal(`${r.name || target}님에게 일촌신청`, info(from).nick || '', { rows: 1, okLabel: '신청', hint: `${whose(from)} 쪽 일촌명` });
           if (nick == null) return;
-          await sb('ig_friends', { method: 'POST', prefer: 'return=minimal', body: { id: `${APP()}_f${uid()}`, space: H().space, from_home: from, from_app: APP(), from_name: nm(from), from_nick: nick.trim().slice(0, 12), to_home: target, to_app: appOf(target), to_name: r.name || '', msg: '', status: 'wait', at: now() } });
+          await sb('ig_friends', { method: 'POST', prefer: 'return=minimal', body: { id: `${APP()}_f${uid()}`, space: SPACE(), from_home: from, from_app: APP(), from_name: nm(from), from_nick: nick.trim().slice(0, 12), to_home: target, to_app: appOf(target), to_name: r.name || '', msg: '', status: 'wait', at: now() } });
           toast(appOf(target) === 'cherrytalk' && target !== 'cherrytalk:me' ? '일촌신청을 보냈어요. 체리톡이 곧 받아 줄 거예요.' : '일촌신청을 보냈어요');
         }
         await load(); render(); friendsPage();

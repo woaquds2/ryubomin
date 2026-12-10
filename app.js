@@ -60,6 +60,9 @@ const state = {
 };
 
 // 앱 이름: 처음 켜질 때 영문 소문자+숫자 8자로 자동으로 만들고 절대 안 바꾼다
+/* 미니홈피 앱 이름: 체리톡 등 남의 이름과 겹치지 않는 우리만의 이름 (영소문자로 시작, 영소문자·숫자 3~32자) */
+const RESERVED_APPS = ['cherrytalk', 'cherry', 'app', 'test', 'bomin', 'me', 'admin', 'minihompy'];
+const appNameOk = (a) => /^[a-z][a-z0-9_-]{2,31}$/.test(a || '') && !RESERVED_APPS.includes(a);
 function makeAppName() {
   const a = 'abcdefghijklmnopqrstuvwxyz', an = a + '0123456789';
   const r = crypto.getRandomValues(new Uint8Array(8));
@@ -67,12 +70,13 @@ function makeAppName() {
   for (let i = 1; i < 8; i++) s += an[r[i] % 36];
   return s;
 }
-async function ensureAppName() {
-  if (state.config.hompy.app) return;
-  const name = makeAppName();
+async function ensureAppName(force = false) {
+  if (!force && appNameOk(state.config.hompy.app)) return;
+  const old = state.config.hompy.app, name = makeAppName();
   state.config = await updateFile(CONFIG_PATH, DEFAULT_CONFIG, (c) => {
     const m = mergeConfig(c);
-    if (!m.hompy.app) m.hompy.app = name;   // 다른 기기가 먼저 만들었으면 그걸 쓴다
+    // 다른 기기가 먼저 새 이름을 만들었으면 그걸 쓴다
+    if (force ? m.hompy.app === old : !appNameOk(m.hompy.app)) m.hompy.app = name;
     return m;
   }, 'config: app name');
 }
@@ -744,7 +748,7 @@ async function saveSettings() {
   setStatus('settings-status', '저장하는 중…');
   let homeError = '';
   try {
-    if (patch.hompy.enabled && !patch.hompy.app) { await ensureAppName(); patch.hompy.app = state.config.hompy.app; }
+    if (patch.hompy.enabled && !appNameOk(patch.hompy.app)) { await ensureAppName(); patch.hompy.app = state.config.hompy.app; }
     const avatarChanged = patch.avatar !== state.config.avatar || patch.hompy.space !== old.space;
     state.config = await updateFile(CONFIG_PATH, DEFAULT_CONFIG, (c) => mergeConfig({ ...c, ...patch, hompy: { ...patch.hompy, homes: (c.hompy || {}).homes || patch.hompy.homes } }), 'config: update');
     // 미니홈피를 쓰면 우리 홈피 둘(나희 · 보민) 정보를 올린다
