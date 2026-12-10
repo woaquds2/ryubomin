@@ -963,24 +963,34 @@ async function loadHompy() {
   renderHompy();
   try {
     const home = enc(homeId());
+    // 표 하나가 없거나 실패해도 나머지는 보여 준다
+    const errs = {};
+    const safe = (key, p) => p.catch((e) => { errs[key] = sbReason(e.message); return []; });
     const [posts, guest, fin, fout, local] = await Promise.all([
-      sb(`ig_posts?select=*&author=eq.${home}&order=at.desc&limit=30`),
-      sb(`ig_guest_list?select=*&host=eq.${home}&order=at.desc&limit=50`),
-      sb(`ig_friends?select=*&to_home=eq.${home}`),
-      sb(`ig_friends?select=*&from_home=eq.${home}`),
+      safe('posts', sb(`ig_posts?select=*&author=eq.${home}&order=at.desc&limit=30`)),
+      safe('guest', sb(`ig_guest_list?select=*&host=eq.${home}&order=at.desc&limit=50`)),
+      safe('friends', sb(`ig_friends?select=*&to_home=eq.${home}`)),
+      safe('friends', sb(`ig_friends?select=*&from_home=eq.${home}`)),
       readFile(HOMPY_PATH).then((r) => r.data || {}).catch(() => ({})),
     ]);
     const ids = (posts || []).map((p) => enc(p.id)).join(',');
     const [likes, comments] = ids ? await Promise.all([
-      sb(`ig_likes?select=*&post_id=in.(${ids})`),
-      sb(`ig_comments?select=*&post_id=in.(${ids})&order=at.asc`),
+      safe('posts', sb(`ig_likes?select=*&post_id=in.(${ids})`)),
+      safe('posts', sb(`ig_comments?select=*&post_id=in.(${ids})&order=at.asc`)),
     ]) : [[], []];
-    state.hompy = { posts: posts || [], guest: guest || [], fin: fin || [], fout: fout || [], likes: likes || [], comments: comments || [], local, error: '' };
+    state.hompy = { posts: posts || [], guest: guest || [], fin: fin || [], fout: fout || [], likes: likes || [], comments: comments || [], local, errs, error: '' };
   } catch (e) {
     state.hompy = { ...(state.hompy || {}), error: e.message };
   }
   state.hompyLoading = false;
   renderHompy();
+}
+
+// 서버 오류를 읽기 쉽게
+function sbReason(msg) {
+  const m = msg.match(/table '(?:public\.)?([\w]+)'/);
+  if (/PGRST205/.test(msg) && m) return `체리톡 서버에 '${m[1]}' 표가 아직 없어요. 체리톡 주인에게 만들어 달라고 해 주세요.`;
+  return msg;
 }
 
 const shortDate = (iso) => {
@@ -1035,7 +1045,7 @@ function renderHompy() {
   body.appendChild(prof);
 
   if (state.hompyLoading && !state.hompy) { body.appendChild(el('p', 'hint center', '불러오는 중…')); return; }
-  if (d.error) body.appendChild(el('p', 'status error', d.error));
+  if (d.error) body.appendChild(el('p', 'status error', sbReason(d.error)));
 
   // 일촌
   body.appendChild(renderFriends(d));
@@ -1043,7 +1053,8 @@ function renderHompy() {
   // 사진첩
   const album = el('div', 'group');
   album.appendChild(el('h2', '', '사진첩'));
-  if (!(d.posts || []).length) album.appendChild(el('p', 'hint small', '아직 올린 글이 없어요.'));
+  if ((d.errs || {}).posts) album.appendChild(el('p', 'status error left', d.errs.posts));
+  else if (!(d.posts || []).length) album.appendChild(el('p', 'hint small', '아직 올린 글이 없어요.'));
   for (const p of d.posts || []) album.appendChild(renderPost(p, d));
   body.appendChild(album);
 
@@ -1051,7 +1062,8 @@ function renderHompy() {
   const gb = el('div', 'group');
   gb.appendChild(el('h2', '', '방명록'));
   const guest = d.guest || [];
-  if (!guest.length) gb.appendChild(el('p', 'hint small', '아직 방명록이 없어요.'));
+  if ((d.errs || {}).guest) gb.appendChild(el('p', 'status error left', d.errs.guest));
+  else if (!guest.length) gb.appendChild(el('p', 'hint small', '아직 방명록이 없어요.'));
   guest.forEach((g, i) => {
     const item = el('div', 'guest');
     item.appendChild(el('div', 'guest-head', `No.${guest.length - i}  ${g.author_name || ''}  ·  ${shortDate(g.at)}${g.secret ? '  🔒' : ''}`));
@@ -1065,6 +1077,10 @@ function renderHompy() {
 function renderFriends(d) {
   const g = el('div', 'group');
   g.appendChild(el('h2', '', '일촌'));
+  if ((d.errs || {}).friends) {
+    g.appendChild(el('p', 'status error left', d.errs.friends));
+    return g;
+  }
   const all = [...(d.fin || []), ...(d.fout || [])];
   const me = homeId();
   const other = (f) => f.from_home === me
@@ -1246,7 +1262,7 @@ async function requestFriend() {
     });
     toast('일촌 신청을 보냈어요');
     loadHompy();
-  } catch (e) { toast(e.message, 4500); }
+  } catch (e) { toast(sbReason(e.message), 5000); }
 }
 
 async function acceptFriend(f) {
