@@ -15,7 +15,7 @@ const SB_KEY = 'sb_publishable_EP9sLwdQilOYFyFy5hAs1Q_ssqNMW3z';
 const CHERRY_HOME = 'cherrytalk:me';
 
 const DEFAULT_HOMPY = {
-  enabled: false, space: '', app: 'bomintalk', intro: '', nick: '', mood: '',
+  enabled: false, space: '', app: '', addr: 'bomin', intro: '', nick: '', mood: '',
   posts_per_day: 2, active_start: 10, active_end: 24, reply_enabled: true, avatar_url: '',
 };
 const EMPTY_HOMPY = { posts: {}, requests: {}, replied_comments: [], replied_guest: [], post_log: [] };
@@ -55,6 +55,24 @@ const state = {
   hompy: null,          // 미니홈피 화면 데이터
   hompyBusy: new Set(), // 'post' | 'reply' | 글 id
 };
+
+// 앱 이름: 처음 켜질 때 영문 소문자+숫자 8자로 자동으로 만들고 절대 안 바꾼다
+function makeAppName() {
+  const a = 'abcdefghijklmnopqrstuvwxyz', an = a + '0123456789';
+  const r = crypto.getRandomValues(new Uint8Array(8));
+  let s = a[r[0] % 26];
+  for (let i = 1; i < 8; i++) s += an[r[i] % 36];
+  return s;
+}
+async function ensureAppName() {
+  if (state.config.hompy.app) return;
+  const name = makeAppName();
+  state.config = await updateFile(CONFIG_PATH, DEFAULT_CONFIG, (c) => {
+    const m = mergeConfig(c);
+    if (!m.hompy.app) m.hompy.app = name;   // 다른 기기가 먼저 만들었으면 그걸 쓴다
+    return m;
+  }, 'config: app name');
+}
 
 function mergeConfig(data) {
   const d = data || {};
@@ -456,6 +474,7 @@ async function refresh() {
   refreshing = true;
   try {
     await Promise.all([loadConfig(), loadChat()]);
+    await ensureAppName();
     renderHeader();
     renderMessages();
     if (!state.waiting) resumeRunningJob();
@@ -610,7 +629,7 @@ function openSettings() {
   const h = c.hompy;
   $('set-hompy-enabled').checked = !!h.enabled;
   $('set-hompy-space').value = h.space;
-  $('set-hompy-app').value = h.app;
+  $('set-hompy-addr').value = h.addr;
   $('set-hompy-intro').value = h.intro;
   $('set-hompy-mood').value = h.mood;
   $('set-hompy-nick').value = h.nick;
@@ -618,17 +637,12 @@ function openSettings() {
   $('set-hompy-start').value = h.active_start;
   $('set-hompy-end').value = h.active_end;
   $('set-hompy-reply').checked = !!h.reply_enabled;
-  updateHompyIdPreview();
   state.draftAvatar = c.avatar;
   $('set-avatar-preview').src = c.avatar || defaultAvatar(c.character_name);
   $('memory-view').textContent = state.chat.summary || '아직 요약된 기억이 없어요.';
   $('dev-repo').textContent = state.repo;
   setStatus('settings-status', '');
   show('settings');
-}
-
-function updateHompyIdPreview() {
-  $('hompy-id-preview').textContent = ($('set-hompy-app').value.trim().toLowerCase() || 'APP') + ':bomin';
 }
 
 function num(id, min, max, fallback) {
@@ -658,16 +672,15 @@ async function saveSettings() {
     nai_negative: $('set-nai-negative').value.trim(),
   };
   if (patch.summarize_after <= patch.recent_count) patch.summarize_after = patch.recent_count + 20;
-  const appName = $('set-hompy-app').value.trim().toLowerCase();
-  if (!/^[a-z0-9_-]+$/.test(appName)) { setStatus('settings-status', '앱 이름은 영문 소문자, 숫자, -, _만 써 주세요.', true); return; }
-  if (appName === 'cherrytalk') { setStatus('settings-status', "앱 이름에 'cherrytalk'은 쓸 수 없어요.", true); return; }
+  const addr = $('set-hompy-addr').value.trim().toLowerCase();
+  if (!/^[a-z0-9]+$/.test(addr)) { setStatus('settings-status', '홈피 주소는 영문 소문자와 숫자로만 써 주세요.', true); return; }
   const start = num('set-hompy-start', 0, 23, DEFAULT_HOMPY.active_start);
   const old = state.config.hompy;
   patch.hompy = {
     ...old,
     enabled: $('set-hompy-enabled').checked,
     space: $('set-hompy-space').value.trim(),
-    app: appName,
+    addr,
     intro: $('set-hompy-intro').value.trim(),
     mood: $('set-hompy-mood').value.trim(),
     nick: $('set-hompy-nick').value.trim(),
@@ -685,7 +698,8 @@ async function saveSettings() {
     // 미니홈피를 쓰면 홈 정보(이름·소개·기분·프사)를 같이 올린다
     if (patch.hompy.enabled) {
       try {
-        const avatarChanged = patch.avatar !== state.config.avatar || patch.hompy.app !== old.app || patch.hompy.space !== old.space;
+        if (!patch.hompy.app) { await ensureAppName(); patch.hompy.app = state.config.hompy.app; }
+        const avatarChanged = patch.avatar !== state.config.avatar || patch.hompy.space !== old.space;
         patch.hompy.avatar_url = await pushHome({ ...state.config, ...patch }, avatarChanged, patch.hompy.mood !== old.mood);
       } catch (e) { homeError = e.message; }
     }
@@ -885,6 +899,7 @@ async function pushHome(cfg, avatarChanged, moodChanged) {
     const row = {
       id: h.app + ':bomin', space: h.space, app: h.app, name: cfg.character_name, title: '',
       intro: h.intro, nick: h.nick, sex: 'm', birth: '', mood: h.mood, avatar_url: avatarUrl,
+      addr: h.addr,
     };
     if (moodChanged) row.mood_at = new Date().toISOString();
     await sb('ig_homes?on_conflict=id', { method: 'POST', body: row, prefer: 'resolution=merge-duplicates,return=minimal' });
@@ -965,7 +980,7 @@ function renderHompy() {
   const info = el('div', 'col');
   info.appendChild(el('b', '', c.character_name));
   if (h.mood) info.appendChild(el('span', 'hint small', '오늘의 기분: ' + h.mood));
-  info.appendChild(el('span', 'hint small', homeId()));
+  info.appendChild(el('span', 'hint small', '홈피 주소: ' + (h.addr || '-')));
   top.append(av, info);
   prof.appendChild(top);
   if (h.intro) prof.appendChild(el('p', 'intro', h.intro));
@@ -1287,7 +1302,6 @@ function bind() {
   $('open-hompy').onclick = openHompy;
   $('close-hompy').onclick = () => show('chat');
   $('reload-hompy').onclick = loadHompy;
-  $('set-hompy-app').addEventListener('input', updateHompyIdPreview);
   $('viewer').onclick = () => { $('viewer').hidden = true; $('viewer-img').src = ''; };
   $('close-settings').onclick = () => show('chat');
   $('save-settings').onclick = saveSettings;
