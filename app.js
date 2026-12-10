@@ -270,9 +270,9 @@ const minuteKey = (iso) => dayKey(iso) + ' ' + timeLabel(iso);
 function defaultAvatar(name) {
   const ch = (name || '?').trim().slice(-2, -1) || (name || '?').slice(0, 1);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd6e7"/><stop offset="1" stop-color="#d9cff7"/></linearGradient></defs>
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e3f0c2"/><stop offset="1" stop-color="#fff6e4"/></linearGradient></defs>
     <rect width="100" height="100" fill="url(#g)"/>
-    <text x="50" y="50" dy=".35em" text-anchor="middle" font-size="42" font-family="sans-serif" font-weight="700" fill="#7a5c86">${ch.replace(/[<&>]/g, '')}</text></svg>`;
+    <text x="50" y="50" dy=".35em" text-anchor="middle" font-size="42" font-family="sans-serif" font-weight="700" fill="#5f8a2c">${ch.replace(/[<&>]/g, '')}</text></svg>`;
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 const avatarSrc = () => state.config.avatar || defaultAvatar(state.config.character_name);
@@ -884,10 +884,14 @@ async function sbUpload(cfgHompy, name, blob) {
   const sp = enc(cfgHompy.space);
   const url = `${SB_URL}/storage/v1/object/ig/${sp}/${name}`;
   const base = { apikey: SB_KEY, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' };
+  const plain = { apikey: SB_KEY, 'Content-Type': 'image/jpeg' };   // 덮어쓰기 없이 (올리기 권한만 있어도 됨)
+  const ids = { 'x-space': cfgHompy.space, 'x-app': cfgHompy.app };
   const tries = [
     base,
-    { ...base, 'x-space': cfgHompy.space, 'x-app': cfgHompy.app },
-    { ...base, 'x-space': cfgHompy.space, 'x-app': cfgHompy.app, Authorization: 'Bearer ' + SB_KEY },
+    plain,
+    { ...plain, ...ids },
+    { ...base, ...ids },
+    { ...plain, ...ids, Authorization: 'Bearer ' + SB_KEY },
   ];
   let last = '';
   for (const headers of tries) {
@@ -906,7 +910,7 @@ function uploadReason(text) {
   let msg = text;
   try { const j = JSON.parse(text); msg = [j.statusCode, j.error, j.message].filter(Boolean).join(' / '); } catch {}
   if (/invalid key/i.test(msg)) msg += ' → 공유 암호에 한글·띄어쓰기·특수문자가 있으면 사진 주소로 못 써요.';
-  else if (/row-level security|unauthorized|403/i.test(msg)) msg += ' → 저장소가 쓰기를 막았어요. 공유 암호가 체리톡과 같은지 확인하세요.';
+  else if (/row-level security|unauthorized|403/i.test(msg)) msg += ' → 체리톡 서버의 사진 저장소(ig)가 올리기를 막고 있어요. 체리톡 주인에게 ig 저장소 올리기 권한을 확인해 달라고 해 주세요.';
   return msg.slice(0, 220);
 }
 
