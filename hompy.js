@@ -954,6 +954,7 @@ function friendsPage() {
     + '<form class="fradd"><input placeholder="홈피 주소로 일촌신청" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="submit">신청</button></form>'
     + (cy.errs.friends ? `<p class="cyerr">${esc(cy.errs.friends)}</p>` : '')
     + `<p class="frid">우리 홈피 아이디 · 나희 <b>${esc(ME())}</b> · 보민 <b>${esc(BOMIN())}</b></p>`
+    + (!cy.errs.friends && !Object.keys(cy.homes).some((h) => !ours(h) && !oldOurs(h)) ? `<p class="cyerr">같은 공간에 다른 홈피가 하나도 안 보여요. 체리톡 신청도 이 공간에 없다는 뜻이에요. 설정 → 미니홈피의 공유 암호(지금 ${SPACE().length}글자)가 체리톡 주인 암호와 대소문자까지 똑같은지 확인해 주세요.</p>` : '')
     + (strayq.length ? '<h4>우리 이름으로 온 다른 주소 신청</h4>' + strayq.map((f) => row(f.from_home, f.from_name || nm(f.from_home), `${f.to_home} 앞으로 왔어요 (지금 우리 주소와 달라요)`, `<button type="button" class="pri" data-fradopt="${esc(f.id)}">이 주소로 바꾸기</button>`)).join('') : '')
     + (autoOk.length ? `<p class="frid">보민 홈피로 온 신청은 자동으로 받아서 바로 '일촌'에 있어요 (${autoOk.map((f) => esc(f.from_name || nm(f.from_home))).join(', ')})</p>` : '')
     + (oldq.length ? '<h4>예전 주소로 온 신청</h4>' + oldq.map((f) => row(f.from_home, f.from_name || nm(f.from_home), `${esc(f.to_home)} 앞으로 왔어요 · 지금 주소로 다시 신청해 달라고 해 주세요`, `<button type="button" data-frold="${esc(f.id)}">지우기</button>`)).join('') : '')

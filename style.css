@@ -672,3 +672,7 @@ select {
 #hompy .topbar > #close-hompy { justify-self: start; }
 #hompy .topbar-title { justify-self: center; padding-left: 0; }
 #hompy .topbar-actions { justify-self: end; display: flex; align-items: center; gap: 2px; }
+
+.pwrow { display: flex; gap: 6px; align-items: center; }
+.pwrow input { flex: 1; min-width: 0; }
+.pwrow .btn { flex: none; }

@@ -1003,6 +1003,7 @@ function bind() {
   $('close-hompy').onclick = () => Cy.back();
   $('reload-hompy').onclick = () => Cy.reload();
   $('hompy-to-chat').onclick = () => Cy.toChat();
+  $('show-hompy-space').onclick = (e) => { const i = $('set-hompy-space'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; e.target.textContent = show ? '숨기기' : '보기'; };
   $('add-nai-char').onclick = () => { const r = naiCharRow({ name: '', tags: '' }); $('set-nai-chars').appendChild(r); r.querySelector('input').focus(); };
   $('viewer').onclick = () => { $('viewer').hidden = true; $('viewer-img').src = ''; };
   document.querySelectorAll('input[type=color][data-for]').forEach((c) => {
