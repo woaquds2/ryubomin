@@ -408,9 +408,12 @@ class Hompy:
     def upload(self, name, jpg: bytes):
         sp = urllib.parse.quote(self.space, safe="")
         url = f"{SB_URL}/storage/v1/object/ig/{sp}/{name}"
-        base = {"apikey": SB_KEY, "Content-Type": "image/jpeg", "x-upsert": "true", "User-Agent": USER_AGENT}
-        tries = [base, {**base, "x-space": self.space, "x-app": self.app},
-                 {**base, "x-space": self.space, "x-app": self.app, "Authorization": "Bearer " + SB_KEY}]
+        plain = {"apikey": SB_KEY, "Content-Type": "image/jpeg", "User-Agent": USER_AGENT}
+        base = {**plain, "x-upsert": "true"}
+        ids = {"x-space": self.space, "x-app": self.app}
+        # 설명서 방식 → 덮어쓰기 없이(올리기 권한만 있어도 됨) → 헤더 더해서
+        tries = [base, plain, {**plain, **ids}, {**base, **ids},
+                 {**plain, **ids, "Authorization": "Bearer " + SB_KEY}]
         last = ""
         for headers in tries:
             req = urllib.request.Request(url, data=jpg, method="POST", headers=headers)
