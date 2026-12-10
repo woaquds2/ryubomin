@@ -16,9 +16,11 @@ const CHERRY_HOME = 'cherrytalk:me';
 
 const DEFAULT_HOMPY = {
   enabled: false, space: '', app: '', addr: 'bomin', intro: '', nick: '', mood: '',
+  birth: '', theme: '', skin: '', point: '', cover: '',
   posts_per_day: 2, active_start: 10, active_end: 24, reply_enabled: true, avatar_url: '',
+  auto_accept: true, feed_comment: true,
 };
-const EMPTY_HOMPY = { posts: {}, requests: {}, replied_comments: [], replied_guest: [], post_log: [] };
+const EMPTY_HOMPY = { posts: {}, requests: {}, replied_comments: [], replied_guest: [], post_log: [], commented_posts: [] };
 
 const DEFAULT_CONFIG = {
   nai_enabled: false,
@@ -637,6 +639,14 @@ function openSettings() {
   $('set-hompy-start').value = h.active_start;
   $('set-hompy-end').value = h.active_end;
   $('set-hompy-reply').checked = !!h.reply_enabled;
+  $('set-hompy-accept').checked = !!h.auto_accept;
+  $('set-hompy-feedc').checked = !!h.feed_comment;
+  $('set-hompy-birth').value = h.birth;
+  $('set-hompy-theme').value = h.theme === 'goth' ? 'goth' : '';
+  for (const k of ['skin', 'point', 'cover']) {
+    $('set-hompy-' + k).value = h[k];
+    document.querySelector(`input[type=color][data-for="set-hompy-${k}"]`).value = /^#[0-9a-f]{6}$/i.test(h[k]) ? h[k] : '#ffffff';
+  }
   state.draftAvatar = c.avatar;
   $('set-avatar-preview').src = c.avatar || defaultAvatar(c.character_name);
   $('memory-view').textContent = state.chat.summary || '아직 요약된 기억이 없어요.';
@@ -688,7 +698,16 @@ async function saveSettings() {
     active_start: start,
     active_end: Math.max(start + 1, num('set-hompy-end', 1, 24, DEFAULT_HOMPY.active_end)),
     reply_enabled: $('set-hompy-reply').checked,
+    auto_accept: $('set-hompy-accept').checked,
+    feed_comment: $('set-hompy-feedc').checked,
+    birth: $('set-hompy-birth').value.trim(),
+    theme: $('set-hompy-theme').value,
   };
+  for (const k of ['skin', 'point', 'cover']) {
+    const v = $('set-hompy-' + k).value.trim();
+    if (v && !/^#[0-9a-fA-F]{6}$/.test(v)) { setStatus('settings-status', '색은 #f0e6f7 같은 모양으로 써 주세요 (비우면 기본).', true); return; }
+    patch.hompy[k] = v.toLowerCase();
+  }
   if (patch.hompy.enabled && !patch.hompy.space) { setStatus('settings-status', '미니홈피를 쓰려면 공유 암호를 넣어 주세요.', true); return; }
   if (patch.hompy.space && !spaceOk(patch.hompy.space)) { setStatus('settings-status', SPACE_MSG, true); return; }
 
@@ -937,8 +956,8 @@ async function pushHome(cfg, avatarChanged, moodChanged) {
   try {
     const row = {
       id: h.app + ':bomin', space: h.space, app: h.app, name: cfg.character_name, title: '',
-      intro: h.intro, nick: h.nick, sex: 'm', birth: '', mood: h.mood, avatar_url: avatarUrl,
-      addr: h.addr,
+      intro: h.intro, nick: h.nick, sex: 'm', birth: h.birth || '', mood: h.mood, avatar_url: avatarUrl,
+      addr: h.addr, theme: h.theme || '', skin: h.skin || '', point: h.point || '', cover: h.cover || '',
     };
     if (moodChanged) row.mood_at = new Date().toISOString();
     await sb('ig_homes?on_conflict=id', { method: 'POST', body: row, prefer: 'resolution=merge-duplicates,return=minimal' });
@@ -977,12 +996,40 @@ async function loadHompy() {
       safe('friends', sb(`ig_friends?select=*&from_home=eq.${home}`)),
       readFile(HOMPY_PATH).then((r) => r.data || {}).catch(() => ({})),
     ]);
-    const ids = (posts || []).map((p) => enc(p.id)).join(',');
+    const app = enc(state.config.hompy.app);
+    const [homes, others, ilchon] = await Promise.all([
+      safe('homes', sb(`ig_homes?select=id,app,name,addr,nick,avatar_url&app=neq.${app}`)),
+      safe('feed', sb(`ig_posts?select=*&app=neq.${app}&order=at.desc&limit=50`)),
+      safe('ilchon', sb(`ig_ilchon?select=*&host=eq.${home}&order=at.desc`)),
+    ]);
+    // 보민에게 온 일촌 신청은 알아서 받기
+    if (state.config.hompy.auto_accept) {
+      for (const f of (fin || []).filter((x) => x.status === 'wait')) {
+        try {
+          const upd = { status: 'ok', to_nick: state.config.hompy.nick || '', to_name: state.config.character_name };
+          await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'PATCH', body: upd, prefer: 'return=minimal' });
+          Object.assign(f, upd);
+          toast(`${f.from_name || f.from_home}님과 일촌이 됐어요`);
+        } catch (e) { errs.friends = sbReason(e.message); }
+      }
+    }
+    // 일촌인 홈피 글만
+    const friendHomes = new Set([
+      ...(fin || []).filter((f) => f.status === 'ok').map((f) => f.from_home),
+      ...(fout || []).filter((f) => f.status === 'ok').map((f) => f.to_home),
+    ]);
+    const feed = (others || []).filter((p) => friendHomes.has(p.author)).slice(0, 20);
+    const allPosts = [...(posts || []), ...feed];
+    const ids = allPosts.map((p) => enc(p.id)).join(',');
     const [likes, comments] = ids ? await Promise.all([
       safe('posts', sb(`ig_likes?select=*&post_id=in.(${ids})`)),
       safe('posts', sb(`ig_comments?select=*&post_id=in.(${ids})&order=at.asc`)),
     ]) : [[], []];
-    state.hompy = { posts: posts || [], guest: guest || [], fin: fin || [], fout: fout || [], likes: likes || [], comments: comments || [], local, errs, error: '' };
+    state.hompy = {
+      posts: posts || [], guest: guest || [], fin: fin || [], fout: fout || [],
+      likes: likes || [], comments: comments || [], homes: homes || [], feed, ilchon: ilchon || [],
+      local, errs, error: '',
+    };
   } catch (e) {
     state.hompy = { ...(state.hompy || {}), error: e.message };
   }
@@ -1001,8 +1048,9 @@ const shortDate = (iso) => {
   if (!iso) return '';
   const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
     .formatToParts(new Date(iso)).reduce((o, x) => (o[x.type] = x.value, o), {});
-  return `${p.year}.${p.month}.${p.day} ${p.hour}:${p.minute}`;
+  return `2004.${p.month}.${p.day} ${p.hour}:${p.minute}`;   // 체리톡 미니홈피는 2004년 기준
 };
+const shortDay = (iso) => shortDate(iso).split(' ')[0];
 
 function renderHompy() {
   const body = $('hompy-body');
@@ -1062,6 +1110,24 @@ function renderHompy() {
   for (const p of d.posts || []) album.appendChild(renderPost(p, d));
   body.appendChild(album);
 
+  // 일촌 새 글
+  const fd = el('div', 'group');
+  fd.appendChild(el('h2', '', '일촌 새 글'));
+  if ((d.errs || {}).feed) fd.appendChild(el('p', 'status error left', d.errs.feed));
+  else if (!(d.feed || []).length) fd.appendChild(el('p', 'hint small', '아직 일촌 새 글이 없어요.'));
+  for (const p of d.feed || []) fd.appendChild(renderPost(p, d, true));
+  body.appendChild(fd);
+
+  // 일촌평
+  const ic = el('div', 'group');
+  ic.appendChild(el('h2', '', '일촌평'));
+  if ((d.errs || {}).ilchon) ic.appendChild(el('p', 'status error left', d.errs.ilchon));
+  else if (!(d.ilchon || []).length) ic.appendChild(el('p', 'hint small', '아직 일촌평이 없어요.'));
+  for (const x of d.ilchon || []) {
+    ic.appendChild(el('div', 'ilchon', `· ${x.body || ''} (${[x.nick, x.author_name].filter(Boolean).join(' ')}) ${shortDay(x.at)}`));
+  }
+  body.appendChild(ic);
+
   // 방명록
   const gb = el('div', 'group');
   gb.appendChild(el('h2', '', '방명록'));
@@ -1112,13 +1178,32 @@ function renderFriends(d) {
     row.appendChild(smallBtn('취소', () => dropFriend(f, '신청을 취소할까요?')));
     g.appendChild(row);
   }
-  const withCherry = all.some((f) => f.from_home === CHERRY_HOME || f.to_home === CHERRY_HOME);
-  if (!withCherry) {
-    const b = el('button', 'btn ghost small', '체리톡에 일촌 신청');
-    b.onclick = requestFriend;
-    g.appendChild(b);
-    g.appendChild(el('p', 'hint small', '일촌이 맺어져야 보민 글이 체리톡 새 글 피드에 떠요.'));
+  // 홈피 주소로 일촌 신청
+  const box = el('div', 'addr-box');
+  const inp = el('input');
+  inp.type = 'text';
+  inp.placeholder = '홈피 주소로 일촌 신청';
+  inp.setAttribute('autocapitalize', 'off');
+  inp.spellcheck = false;
+  const go = smallBtn('신청', () => requestByAddr(inp.value), true);
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) requestByAddr(inp.value); });
+  box.append(inp, go);
+  g.appendChild(box);
+
+  // 같은 공간의 홈피 (일촌 아닌 곳)
+  const related = new Set(all.flatMap((f) => [f.from_home, f.to_home]));
+  const strangers = (d.homes || []).filter((x) => !related.has(x.id));
+  if ((d.errs || {}).homes) g.appendChild(el('p', 'status error left', d.errs.homes));
+  else if (strangers.length) {
+    g.appendChild(el('div', 'sub-title', '같은 공간의 홈피'));
+    for (const x of strangers) {
+      const row = el('div', 'friend');
+      row.appendChild(el('span', '', `${x.name || x.id}${x.addr ? '  @' + x.addr : ''}`));
+      row.appendChild(smallBtn('일촌 신청', () => requestFriend(x)));
+      g.appendChild(row);
+    }
   }
+  if (!all.some((f) => f.status === 'ok')) g.appendChild(el('p', 'hint small', '일촌이 맺어져야 서로 새 글 피드에 떠요.'));
   return g;
 }
 
@@ -1129,15 +1214,23 @@ function smallBtn(label, fn, primary) {
   return b;
 }
 
-function renderPost(p, d) {
+function renderPost(p, d, others = false) {
   const card = el('div', 'post');
   const head = el('div', 'post-head');
-  head.appendChild(el('span', 'hint small', shortDate(p.at)));
-  const more = el('button', 'icon-btn small', '⋯');
-  more.type = 'button';
-  more.setAttribute('aria-label', '글 메뉴');
-  more.onclick = () => postMenu(p, d);
-  head.appendChild(more);
+  if (others) {
+    const who = el('div', 'post-author');
+    if (p.avatar_url) { const a = el('img', 'avatar mini'); a.src = p.avatar_url; a.alt = ''; who.appendChild(a); }
+    who.appendChild(el('b', '', p.author_name || p.author));
+    who.appendChild(el('span', 'hint small', ' · ' + shortDate(p.at)));
+    head.appendChild(who);
+  } else {
+    head.appendChild(el('span', 'hint small', shortDate(p.at)));
+    const more = el('button', 'icon-btn small', '⋯');
+    more.type = 'button';
+    more.setAttribute('aria-label', '글 메뉴');
+    more.onclick = () => postMenu(p, d);
+    head.appendChild(more);
+  }
   card.appendChild(head);
 
   const busy = state.hompyBusy.has(p.id);
@@ -1164,7 +1257,17 @@ function renderPost(p, d) {
   const comments = (d.comments || []).filter((x) => x.post_id === p.id);
   const meta = el('div', 'post-meta', `♥ ${likes.length}  ·  댓글 ${comments.length}`);
   if (likes.length) meta.title = likes.map((x) => x.who_name).join(', ');
-  card.appendChild(meta);
+  if (others) {
+    const liked = likes.some((x) => x.who === homeId());
+    const lb = el('button', 'like-btn' + (liked ? ' on' : ''), liked ? '♥ 공감함' : '♡ 공감');
+    lb.type = 'button';
+    lb.onclick = () => toggleLike(p, liked);
+    const row = el('div', 'post-meta-row');
+    row.append(meta, lb);
+    card.appendChild(row);
+  } else {
+    card.appendChild(meta);
+  }
   if (comments.length) {
     const list = el('div', 'comments');
     for (const cm of comments) {
@@ -1197,6 +1300,21 @@ function postMenu(p, d) {
   }
   actions.push({ label: '글 지우기', danger: true, fn: () => deletePost(p) });
   sheet((p.caption || '').split('\n')[0], actions);
+}
+
+async function toggleLike(p, liked) {
+  const h = state.config.hompy;
+  try {
+    if (liked) {
+      await sb(`ig_likes?post_id=eq.${enc(p.id)}&who=eq.${enc(homeId())}`, { method: 'DELETE', prefer: 'return=minimal' });
+    } else {
+      await sb('ig_likes', {
+        method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal',
+        body: { post_id: p.id, space: h.space, who: homeId(), who_name: state.config.character_name },
+      });
+    }
+    loadHompy();
+  } catch (e) { toast(sbReason(e.message), 4500); }
 }
 
 async function editPost(p) {
@@ -1248,10 +1366,22 @@ async function hompyTask(task, message, key = task) {
   await loadHompy();
 }
 
-async function requestFriend() {
+async function requestByAddr(raw) {
+  const addr = (raw || '').trim().toLowerCase().replace(/^@/, '');
+  if (!addr) return;
+  if (addr === state.config.hompy.addr) { toast('보민 홈피 주소예요'); return; }
+  try {
+    const rows = await sb(`ig_homes?select=*&addr=eq.${enc(addr)}`);
+    if (!rows || !rows.length) { toast('그 주소의 홈피를 찾을 수 없어요'); return; }
+    requestFriend(rows[0]);
+  } catch (e) { toast(sbReason(e.message), 4500); }
+}
+
+// target: ig_homes 한 줄 (id, app, name)
+async function requestFriend(target) {
   const h = state.config.hompy;
-  const nick = await promptModal('체리톡에 일촌 신청', h.nick || '', {
-    rows: 1, okLabel: '신청', hint: '보민 쪽 일촌명을 적어 주세요. (체리톡 주인이 보민을 부를 이름)',
+  const nick = await promptModal(`${target.name || target.id}에게 일촌 신청`, h.nick || '', {
+    rows: 1, okLabel: '신청', hint: '보민 쪽 일촌명을 적어 주세요. (상대가 보민을 부를 이름)',
   });
   if (nick == null) return;
   try {
@@ -1260,11 +1390,11 @@ async function requestFriend() {
       body: {
         id: `${h.app}_f${uid()}`, space: h.space,
         from_home: homeId(), from_app: h.app, from_name: state.config.character_name, from_nick: nick.trim(),
-        to_home: CHERRY_HOME, to_app: 'cherrytalk', to_name: '', to_nick: '', msg: '',
-        status: 'wait', at: new Date().toISOString(),
+        to_home: target.id, to_app: target.app || target.id.split(':')[0], to_name: target.name || '',
+        msg: '', status: 'wait', at: new Date().toISOString(),
       },
     });
-    toast('일촌 신청을 보냈어요');
+    toast(target.app === 'cherrytalk' && target.id !== CHERRY_HOME ? '일촌 신청을 보냈어요. 체리톡이 곧 받아 줄 거예요.' : '일촌 신청을 보냈어요');
     loadHompy();
   } catch (e) { toast(sbReason(e.message), 5000); }
 }
@@ -1359,6 +1489,9 @@ function bind() {
   $('close-hompy').onclick = () => show('chat');
   $('reload-hompy').onclick = loadHompy;
   $('viewer').onclick = () => { $('viewer').hidden = true; $('viewer-img').src = ''; };
+  document.querySelectorAll('input[type=color][data-for]').forEach((c) => {
+    c.addEventListener('input', () => { $(c.dataset.for).value = c.value; });
+  });
   $('close-settings').onclick = () => show('chat');
   $('save-settings').onclick = saveSettings;
   $('set-avatar-file').onchange = async (e) => {

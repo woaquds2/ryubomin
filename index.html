@@ -209,6 +209,21 @@
         <div class="grid2">
           <label>오늘의 기분<input id="set-hompy-mood" type="text"></label>
           <label>보민 쪽 일촌명<input id="set-hompy-nick" type="text"></label>
+          <label>생일<input id="set-hompy-birth" type="text" placeholder="1980.09.01"></label>
+          <label>스킨
+            <select id="set-hompy-theme">
+              <option value="">기본</option>
+              <option value="goth">채미소</option>
+            </select>
+          </label>
+        </div>
+        <div class="colors">
+          <label>바탕 색<span class="color-row"><input id="set-hompy-skin" type="text" placeholder="비우면 기본" autocapitalize="off" spellcheck="false"><input type="color" data-for="set-hompy-skin" aria-label="바탕 색 고르기"></span></label>
+          <label>포인트 색<span class="color-row"><input id="set-hompy-point" type="text" placeholder="비우면 기본" autocapitalize="off" spellcheck="false"><input type="color" data-for="set-hompy-point" aria-label="포인트 색 고르기"></span></label>
+          <label>수첩 색<span class="color-row"><input id="set-hompy-cover" type="text" placeholder="비우면 기본" autocapitalize="off" spellcheck="false"><input type="color" data-for="set-hompy-cover" aria-label="수첩 색 고르기"></span></label>
+        </div>
+        <p class="hint small">스킨과 색은 체리톡에서 보민 홈피를 열 때 보여요. 채미소 스킨은 검정 별 배경, 연분홍 수첩, 핫핑크 탭이에요. 색 칸을 비우면 스킨 기본 색이에요.</p>
+        <div class="grid2">
           <label>하루 글 수<input id="set-hompy-ppd" type="number" min="0" max="12"></label>
           <label>&nbsp;</label>
           <label>올리는 시간 (시작)<input id="set-hompy-start" type="number" min="0" max="23"></label>
@@ -216,7 +231,10 @@
         </div>
         <p class="hint small">시작~끝 사이에서 하루 글 수만큼 시간을 골라 올려요. 0이면 자동으로 안 올려요. 예약은 매시 17분쯤 돌아서 조금 늦을 수 있어요.</p>
         <label class="check"><input id="set-hompy-reply" type="checkbox"> 댓글·방명록에 보민이 답글 달기</label>
-        <p class="hint small">저장하면 홈피 정보(이름, 소개, 기분, 프사)도 같이 올라가요. 올린 사진과 프사는 주소만 알면 누구나 볼 수 있어요.</p>
+        <label class="check"><input id="set-hompy-accept" type="checkbox"> 보민에게 온 일촌 신청 자동으로 받기</label>
+        <label class="check"><input id="set-hompy-feedc" type="checkbox"> 일촌 새 글에 보민이 가끔 공감·댓글 달기</label>
+        <p class="hint small">자동 작업은 매시 17분쯤 돌아요. 일촌 새 글 댓글은 한 번에 2개까지, 글 하나에 한 번만 달아요.</p>
+        <p class="hint small">저장하면 홈피 정보(이름, 소개, 기분, 생일, 스킨, 프사)도 같이 올라가요. 올린 사진과 프사는 주소만 알면 누구나 볼 수 있어요.</p>
       </div>
 
       <div class="group">
