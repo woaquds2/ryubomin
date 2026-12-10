@@ -77,6 +77,17 @@ async function restoreAppName(old) {
     return m;
   }, 'config: app name back');
 }
+/* 미니홈피: 예전에 쓰던(서버에 홈피가 남아 있는) 앱 이름으로 바꾸기 */
+async function adoptAppName(name) {
+  if (!appNameOk(name)) throw new Error('쓸 수 없는 앱 이름이에요: ' + name);
+  state.config = await updateFile(CONFIG_PATH, DEFAULT_CONFIG, (c) => {
+    const m = mergeConfig(c);
+    if (m.hompy.app && m.hompy.app !== name) m.hompy.old_apps = [...new Set([...(m.hompy.old_apps || []), m.hompy.app])].filter((v) => v !== name).slice(-5);
+    m.hompy.app = name;
+    return m;
+  }, 'config: app name adopt');
+  await Cy.syncAll();
+}
 async function ensureAppName(force = false) {
   if (!force && appNameOk(state.config.hompy.app)) return;
   const old = state.config.hompy.app, name = makeAppName();

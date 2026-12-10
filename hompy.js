@@ -938,6 +938,11 @@ function friendsPage() {
   const other = (f) => (ours(f.from_home) ? { h: f.to_home, n: f.to_name, k: f.to_nick, mine: f.from_home } : { h: f.from_home, n: f.from_name, k: f.from_nick, mine: f.to_home });
   const inq = F.filter((f) => f.status === 'wait' && ours(f.to_home) && !pairOurs(f));
   const oldq = cy.friends.filter((f) => f.status === 'wait' && oldOurs(f.to_home) && !ours(f.from_home));
+  // 우리 이름(차나희·류보민) 앞으로 왔는데 주소가 우리 것이 아닌 신청: 예전에 다른 앱 이름으로 올라간 우리 홈피 앞으로 온 것
+  const ourNames = [nm(ME()), nm(BOMIN())];
+  const strayq = cy.friends.filter((f) => f.status === 'wait' && !ours(f.to_home) && !oldOurs(f.to_home) && !ours(f.from_home)
+    && appOf(f.to_home) !== appOf(f.from_home) && /:(me|bomin)$/.test(f.to_home) && ourNames.includes(f.to_name || (cy.homes[f.to_home] || {}).name));
+  const autoOk = cy.friends.filter((f) => f.status === 'ok' && f.to_home === BOMIN() && !ours(f.from_home));
   const outq = F.filter((f) => f.status === 'wait' && ours(f.from_home) && !pairOurs(f));
   const ok = F.filter((f) => f.status === 'ok' && !pairOurs(f));
   const rel = (mine, h) => F.some((f) => (f.from_home === mine && f.to_home === h) || (f.to_home === mine && f.from_home === h));
@@ -949,6 +954,8 @@ function friendsPage() {
     + '<form class="fradd"><input placeholder="홈피 주소로 일촌신청" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="submit">신청</button></form>'
     + (cy.errs.friends ? `<p class="cyerr">${esc(cy.errs.friends)}</p>` : '')
     + `<p class="frid">우리 홈피 아이디 · 나희 <b>${esc(ME())}</b> · 보민 <b>${esc(BOMIN())}</b></p>`
+    + (strayq.length ? '<h4>우리 이름으로 온 다른 주소 신청</h4>' + strayq.map((f) => row(f.from_home, f.from_name || nm(f.from_home), `${f.to_home} 앞으로 왔어요 (지금 우리 주소와 달라요)`, `<button type="button" class="pri" data-fradopt="${esc(f.id)}">이 주소로 바꾸기</button>`)).join('') : '')
+    + (autoOk.length ? `<p class="frid">보민 홈피로 온 신청은 자동으로 받아서 바로 '일촌'에 있어요 (${autoOk.map((f) => esc(f.from_name || nm(f.from_home))).join(', ')})</p>` : '')
     + (oldq.length ? '<h4>예전 주소로 온 신청</h4>' + oldq.map((f) => row(f.from_home, f.from_name || nm(f.from_home), `${esc(f.to_home)} 앞으로 왔어요 · 지금 주소로 다시 신청해 달라고 해 주세요`, `<button type="button" data-frold="${esc(f.id)}">지우기</button>`)).join('') : '')
     + (inq.length ? '<h4>받은 신청</h4>' + inq.map((f) => row(f.from_home, f.from_name || nm(f.from_home), `${whose(f.to_home)}에게${f.from_nick ? ' · 일촌명 ' + f.from_nick : ''}${f.msg ? ' · ' + f.msg : ''}`, `<button type="button" class="pri" data-frok="${esc(f.id)}">수락</button><button type="button" data-frdel="${esc(f.id)}">거절</button>`)).join('') : '')
     + (outq.length ? '<h4>보낸 신청</h4>' + outq.map((f) => row(f.to_home, f.to_name || nm(f.to_home), `${whose(f.from_home)}가 · 기다리는 중`, `<button type="button" data-frdel="${esc(f.id)}">취소</button>`)).join('') : '')
@@ -970,6 +977,11 @@ function friendsPage() {
     try {
       if (b.dataset.frok) { const f = cy.friends.find((x) => x.id === b.dataset.frok); const nick = await promptModal('일촌명 정하기', info(f.to_home).nick || '', { rows: 1, okLabel: '수락', hint: `${f.from_name || nm(f.from_home)}님에게 보일 일촌명` }); if (nick == null) return; await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: { status: 'ok', to_nick: nick.trim().slice(0, 12), to_name: nm(f.to_home) }, app: f.to_app || appOf(f.to_home) }); toast('일촌이 됐어요'); }
       else if (b.dataset.frdel) { if (!confirm('정말 할까요?')) return; await sb(`ig_friends?id=eq.${enc(b.dataset.frdel)}`, { method: 'DELETE', prefer: 'return=minimal' }); }
+      else if (b.dataset.fradopt) {
+        const f = cy.friends.find((x) => x.id === b.dataset.fradopt), na = appOf(f.to_home);
+        if (!confirm(`우리 홈피 주소를 ${na}:me / ${na}:bomin 으로 바꿀까요?\n체리톡에 보이는 그 홈피가 우리 홈피가 되고, 이 신청을 받을 수 있어요.`)) return;
+        await adoptAppName(na); closeOverlay(); await load(); render(); friendsPage(); toast('주소를 바꿨어요. 받은 신청에서 수락하면 돼요.'); return;
+      }
       else if (b.dataset.frold) { const f = cy.friends.find((x) => x.id === b.dataset.frold); if (!confirm('이 신청을 지울까요?')) return; await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'DELETE', prefer: 'return=minimal', app: f.to_app || appOf(f.to_home) }); }
       else if (b.dataset.frgo) { closeOverlay(); go(b.dataset.frgo, 'home'); return; }
       else if (b.dataset.frreq) { request(b.dataset.frreq); return; }
