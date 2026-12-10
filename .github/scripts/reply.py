@@ -485,8 +485,8 @@ class Hompy:
         self.avatar = h.get("avatar_url") or ""
         self.mob = f"{self.app}:mob:"
 
-    def req(self, method, path, body=None, prefer=None):
-        headers = {"apikey": SB_KEY, "x-space": self.space, "x-app": self.app,
+    def req(self, method, path, body=None, prefer=None, app=None):
+        headers = {"apikey": SB_KEY, "x-space": self.space, "x-app": app or self.app,
                    "Content-Type": "application/json", "User-Agent": USER_AGENT}
         if prefer:
             headers["Prefer"] = prefer
@@ -872,7 +872,7 @@ def accept_requests(cfg, hp):
     nick = hp.nick.strip()
     for f in rows:
         hp.req("PATCH", f"ig_friends?id=eq.{q(f['id'])}",
-               {"status": "ok", "to_nick": nick, "to_name": hp.name}, prefer="return=minimal")
+               {"status": "ok", "to_nick": nick, "to_name": hp.name}, prefer="return=minimal", app=f.get("to_app") or hp.app)
         print("일촌 신청 받았어요:", f.get("from_name") or f.get("from_home"))
     return len(rows)
 
