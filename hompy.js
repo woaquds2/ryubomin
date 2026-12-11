@@ -414,19 +414,11 @@ function photoHTML(x) {
   if (x.imgUrl) return `<div class="igph" data-cydesc="${esc(x.desc || '')}"><img alt="" src="${esc(x.imgUrl)}" data-cyview="${esc(x.imgUrl)}" loading="lazy"></div>`;
   const li = locImg(x);
   if (li) return `<div class="igph"><img alt="" data-cyloc="${esc(li)}"></div>`;
-  const gu = guessImg(x);
-  if (gu) return `<div class="igph igdesc" data-cyguess="${esc(gu)}">${CAM}<span>${esc(x.desc || '')}</span></div>`;
   // 친구가 아직 그림 없이 설명만 공유한 사진 (그림이 공유되면 저절로 바뀜)
-  return `<div class="igph igdesc">${CAM}<span>${esc(x.desc || '')}</span>${x.ext ? '<small class="cynopic">체리톡에서 아직 그림이 안 왔어요</small>' : ''}</div>`;
-}
-/* 체리톡은 글 그림을 저장소 ig/<공유암호>/<글아이디>.jpg 에 올린다 (줄 아이디 = 앱이름_글아이디) */
-const guessMiss = new Set();
-function guessImg(x) {
-  if (!x.ext || x.imgUrl) return '';
-  const pre = (x.app || '') + '_';
-  if (!x.app || !String(x.id).startsWith(pre)) return '';
-  const u = `${SB_URL}/storage/v1/object/public/ig/${enc(SPACE())}/${enc(String(x.id).slice(pre.length))}.jpg`;
-  return guessMiss.has(u) ? '' : u;
+  // 설명만 있는 친구 글: 설명으로 보여 주고, 원하면 우리 쪽에서 그려 볼 수 있게
+  const can = x.ext && x.desc && state.config.nai_enabled, busy = S.busy.has(x.id);
+  return `<div class="igph igdesc">${CAM}<span>${esc(x.desc || '')}</span>`
+    + (can ? `<button type="button" class="cydraw" data-cydraw="${esc(x.id)}"${busy ? ' disabled' : ''}>${busy ? '그리는 중…' : '이 설명으로 그려 보기'}</button>` : '') + '</div>';
 }
 /* 우리 data 브랜치에 저장된(암호화된) 그림을 풀어서 보여 주기 */
 function hydrateLoc(root) {
@@ -436,13 +428,6 @@ function hydrateLoc(root) {
     const box = img.parentNode, d = box.dataset.cydesc; box.removeAttribute('data-cydesc');
     const bad = () => { box.className = 'igph igdesc'; box.innerHTML = `${CAM}<span>${esc(d)}</span><small class="cynopic">그림 주소는 왔는데 열리지 않아요</small>`; };
     img.addEventListener('error', bad, { once: true });
-  });
-  root.querySelectorAll('[data-cyguess]').forEach((box) => {
-    const u = box.dataset.cyguess; box.removeAttribute('data-cyguess');
-    const im = new Image();
-    im.onload = () => { box.className = box.classList.contains('pic') ? 'picimg-wrap' : 'igph'; box.innerHTML = `<img alt="" class="${box.className === 'picimg-wrap' ? 'picimg' : ''}" src="${esc(u)}" data-cyview="${esc(u)}">`; };
-    im.onerror = () => { guessMiss.add(u); clearTimeout(hydrateLoc.t); hydrateLoc.t = setTimeout(render, 50); };   // 없으면 '그려 보기' 버튼이 보이게 다시 그림
-    im.src = u;
   });
   root.querySelectorAll('img[data-cyloc]').forEach((img) => {
     const p = img.dataset.cyloc; img.removeAttribute('data-cyloc');
@@ -690,8 +675,7 @@ function renderSkin(L, ppl) {
           + (ours(x.by) ? ` <a class="gray small" style="float:right" data-cymenu="${esc(x.id)}">관리</a>` : '') + '</div>'
           + (x.imgUrl ? `<img class="picimg" src="${esc(x.imgUrl)}" data-cyview="${esc(x.imgUrl)}" alt="">`
             : locImg(x) ? `<img class="picimg" data-cyloc="${esc(locImg(x))}" alt="">`
-            : guessImg(x) ? `<div class="pic" data-cyguess="${esc(guessImg(x))}">${esc(x.desc || '')}</div>`
-            : `<div class="pic">${esc(x.desc || '')}</div>`)
+            : `<div class="pic">${esc(x.desc || '')}${x.ext && x.desc && state.config.nai_enabled ? `<br><button type="button" class="cydraw" data-cydraw="${esc(x.id)}"${S.busy.has(x.id) ? ' disabled' : ''}>${S.busy.has(x.id) ? '그리는 중…' : '이 설명으로 그려 보기'}</button>` : ''}</div>`)
           + (S.busy.has(x.id) ? '<div class="gray small">그리는 중…</div>' : '')
           + `<div class="cap">${esc(strip(x.caption))}</div><div class="meta"><a data-cylike="${esc(x.id)}"${me ? ' class="on"' : ''}>공감 ${lk.length}</a></div>`
           + '<div class="cmts">' + cs.map((cm) => `<div data-cyc="${esc(x.id)}|${esc(cm.id)}"${cm.to ? ' class="rep"' : ''}><span class="who">${esc(nm(cm.by))}</span> : <span class="t">${esc(strip(cm.text))}</span> <span class="gray">(${cyDT(cm.at, cm.text).slice(2)})</span></div>`).join('')
