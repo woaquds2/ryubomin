@@ -304,23 +304,17 @@ async function syncAll() {
     if (H().enabled && SPACE() && !appNameOk(APP())) await ensureAppName();
     if (!ready()) return;
   }
-  try {
-    for (const h of [ME(), BOMIN()]) await syncHome(h);
-  } catch (e) {
-    if (e.rls !== 'space') throw e;
-    // 같은 아이디 줄이 예전 공유 암호(다른 공간)로 서버에 남아 있으면 덮어쓸 수 없다 → 앱 이름을 새로 만들어 새 줄로 올린다
-    const before = APP();
-    await ensureAppName(true);
-    try {
-      for (const h of [ME(), BOMIN()]) await syncHome(h);
-    } catch (e2) {
-      try { await restoreAppName(before); } catch { /* 되돌리기 실패해도 원래 오류를 보여 준다 */ }
-      if (e2.rls === 'space') e2.message = '서버가 새 홈피 줄도 막았어요 (권한). 공유 암호가 체리톡과 글자 하나까지 똑같은지 확인하고, 그래도 안 되면 체리톡 주인에게 ig_homes 정책을 확인해 달라고 해 주세요.';
-      throw e2;
-    }
-    toast('예전 공유 암호로 올라간 홈피와 겹쳐서, 새 홈피 주소로 다시 올렸어요.', 5000);
+  // 앱 이름(홈피 아이디 앞부분)은 나희 데이터(config)에 한 번 저장된 걸 계속 쓴다. 막혀도 저절로 바꾸지 않는다.
+  for (const h of [ME(), BOMIN()]) await syncHome(h);
+}
+/* 주소를 바꾼 뒤, 예전 앱 이름으로 남은 우리 홈피 줄 지우기 (같은 공간에 '차나희'가 둘 보이지 않게) */
+async function dropOldHomes(oldApp) {
+  if (!oldApp || oldApp === APP()) return;
+  for (const k of ['me', 'bomin']) {
+    try { await sb(`ig_homes?id=eq.${enc(oldApp + ':' + k)}`, { method: 'DELETE', prefer: 'return=minimal', app: oldApp }); } catch (e) { console.warn(e); }
   }
 }
+
 /* 설정에서 보민 프사를 바꾸면 홈피 프사도 */
 async function setBominAvatar(dataUrl) {
   if (!ready()) return;
@@ -1035,5 +1029,5 @@ function bind() {
 document.addEventListener('DOMContentLoaded', bind);
 if (document.readyState !== 'loading') bind();
 
-window.Cy = { toChat: () => show('chat'), friends: () => friendsPage(), open, reload, back, syncAll, render, setBominAvatar };
+window.Cy = { toChat: () => show('chat'), friends: () => friendsPage(), dropOldHomes, open, reload, back, syncAll, render, setBominAvatar };
 })();
