@@ -384,7 +384,10 @@ def to_tags(cfg, desc, who="bomin"):
         return to_tags_named(cfg, desc, found)
     me_tags = next((c["tags"] for c in char_list(cfg) if c["name"] == (cfg.get("character_name") or "")), "")
     look = me_tags or (cfg.get("nai_char") or "").strip() or "(외모 태그 없음)"
-    if who == "me":
+    if who == "ext":
+        self_rule = ("- 친구가 올린 사진이야. 사람이 나오면 설명에 맞게 1girl 또는 1boy를 넣고, "
+                     "머리색·옷 같은 외모는 설명에 나온 것만 써. 지어내지 마.")
+    elif who == "me":
         self_rule = ("- 올린 사람(여자) 본인이 나오는 사진이면 '1girl'을 넣고 얼굴은 안 보이게 "
                      "(from behind, head out of frame, faceless 같은 태그). 외모는 지어내지 마.")
     else:
@@ -682,6 +685,8 @@ def redraw_post(post_id):
     req = hompy["requests"].get(post_id) or {}
     desc = rec.get("photo") or post.get("descr") or post.get("caption") or ""
     prompt = (req.get("prompt") or "").strip() or rec.get("nai") or ""
+    if post.get("app") != hp.app and str(post.get("author") or "").split(":")[0] != hp.app:
+        return redraw_ext_post(cfg, post_id, desc, prompt)
     who = "me" if post.get("author") == hp.me else "bomin"
     error = None
     try:
@@ -704,6 +709,37 @@ def redraw_post(post_id):
         return True
 
     commit(apply, "hompy: redraw")
+    if error:
+        raise TaskError(error)
+
+
+def redraw_ext_post(cfg, post_id, desc, prompt):
+    """친구 글은 고칠 수 없으니, 그린 그림을 우리 data 브랜치에 암호화해서 두고 hompy.json 에 적는다."""
+    error, jpg, fields = None, None, None
+    try:
+        jpg, fields = draw_for_message(cfg, desc, prompt, "ext")
+    except TaskError as e:
+        error = str(e)
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", post_id)[:60]
+    new_path = f"{IMG_DIR}/ext-{safe}-{new_id(6)}.bin"
+
+    def apply():
+        h = load_hompy()
+        h["requests"].pop(post_id, None)
+        r = h["posts"].setdefault(post_id, {})
+        if error:
+            r["error"] = error
+        else:
+            old = r.get("img")
+            if old and os.path.exists(old):
+                os.remove(old)
+            save_bytes(new_path, jpg)
+            r.update(nai=fields["nai"], photo=desc, img=new_path, ext=True)
+            r.pop("error", None)
+        save(HOMPY_PATH, h)
+        return True
+
+    commit(apply, "hompy: draw friend photo")
     if error:
         raise TaskError(error)
 
