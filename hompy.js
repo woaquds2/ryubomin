@@ -103,8 +103,21 @@ const today = () => dayOf(Date.now());
 function hash(s) { let h = 7; s = String(s); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
 
 /* ---------- 데이터 모양 ---------- */
+/* 글 그림 주소: 칸 이름이 달라도, 저장소 경로(ig/…)만 적혀 있어도 보여 줄 수 있게 */
+function picURL(r) {
+  for (const v of [r.img_url, r.image_url, r.img, r.photo_url, r.image, r.photo]) {
+    const t = typeof v === 'string' ? v.trim() : (v && typeof v === 'object' && typeof v.url === 'string' ? v.url.trim() : '');
+    if (!t || /^blob:/.test(t)) continue;
+    if (/^(https?:|data:image\/)/.test(t)) return t;
+    if (/^\/\//.test(t)) return 'https:' + t;
+    const path = t.replace(/^\/+/, '').replace(/^storage\/v1\/object\/(public\/)?/, '');
+    if (/^ig\//.test(path)) return `${SB_URL}/storage/v1/object/public/${path}`;
+    if (/\.(jpe?g|png|webp|gif)$/i.test(path)) return `${SB_URL}/storage/v1/object/public/ig/${enc(SPACE())}/${path.split('/').pop()}`;
+  }
+  return '';
+}
 function postOf(r) {
-  const pic = [r.img_url, r.image_url, r.img, r.photo_url, r.image].find((v) => typeof v === 'string' && /^(https?:|data:image\/)/.test(v)) || '';
+  const pic = picURL(r);
   return { id: r.id, app: r.app || String(r.author || '').split(':')[0], by: r.author, at: r.at, caption: r.caption || '', desc: r.descr || r.desc || '', imgUrl: pic, ext: !ours(r.author), name: r.author_name };
 }
 const likesOf = (id) => cy.likes.filter((l) => l.post_id === id);
@@ -398,13 +411,13 @@ function errLine(k) { return cy.errs[k] ? `<p class="cyerr">${esc(cy.errs[k])}</
 
 const locImg = (x) => (((cy.local || {}).posts || {})[x.id] || {}).img || '';
 function photoHTML(x) {
-  if (x.imgUrl) return `<div class="igph"><img alt="" src="${esc(x.imgUrl)}" data-cyview="${esc(x.imgUrl)}" loading="lazy"></div>`;
+  if (x.imgUrl) return `<div class="igph" data-cydesc="${esc(x.desc || '')}"><img alt="" src="${esc(x.imgUrl)}" data-cyview="${esc(x.imgUrl)}" loading="lazy"></div>`;
   const li = locImg(x);
   if (li) return `<div class="igph"><img alt="" data-cyloc="${esc(li)}"></div>`;
   const gu = guessImg(x);
   if (gu) return `<div class="igph igdesc" data-cyguess="${esc(gu)}">${CAM}<span>${esc(x.desc || '')}</span></div>`;
   // 친구가 아직 그림 없이 설명만 공유한 사진 (그림이 공유되면 저절로 바뀜)
-  return `<div class="igph igdesc">${CAM}<span>${esc(x.desc || '')}</span></div>`;
+  return `<div class="igph igdesc">${CAM}<span>${esc(x.desc || '')}</span>${x.ext ? '<small class="cynopic">체리톡에서 아직 그림이 안 왔어요</small>' : ''}</div>`;
 }
 /* 체리톡은 글 그림을 저장소 ig/<공유암호>/<글아이디>.jpg 에 올린다 (줄 아이디 = 앱이름_글아이디) */
 const guessMiss = new Set();
@@ -418,6 +431,12 @@ function guessImg(x) {
 /* 우리 data 브랜치에 저장된(암호화된) 그림을 풀어서 보여 주기 */
 function hydrateLoc(root) {
   if (!root) return;
+  // 그림 주소는 왔는데 안 열리면, 깨진 그림 대신 설명 카드로
+  root.querySelectorAll('.igph[data-cydesc] img').forEach((img) => {
+    const box = img.parentNode, d = box.dataset.cydesc; box.removeAttribute('data-cydesc');
+    const bad = () => { box.className = 'igph igdesc'; box.innerHTML = `${CAM}<span>${esc(d)}</span><small class="cynopic">그림 주소는 왔는데 열리지 않아요</small>`; };
+    img.addEventListener('error', bad, { once: true });
+  });
   root.querySelectorAll('[data-cyguess]').forEach((box) => {
     const u = box.dataset.cyguess; box.removeAttribute('data-cyguess');
     const im = new Image();

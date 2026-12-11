@@ -524,3 +524,4 @@ label.check.small { font-size: 13px; margin: 0; }
 .frp .frid b { font-weight: 600; }
 .cydraw { margin-top: 10px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--acc, #8bc34a); background: #fff; color: var(--acc, #6b9b37); font-size: 13px; font-weight: 600; cursor: pointer; }
 .cydraw:disabled { opacity: .6; cursor: default; }
+.igdesc .cynopic { display: block; margin-top: 8px; font-size: 11px; opacity: .6; }
