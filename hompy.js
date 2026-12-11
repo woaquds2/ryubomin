@@ -282,6 +282,9 @@ async function syncHome(h, extra = {}) {
     avatar_url: h === BOMIN() ? (H().avatar_url || '') : (myCfg(h).avatar_url || ''),
     addr: i.addr, theme: t.theme || '', skin: t.skin || '', point: t.point || '', cover: t.cover || '', ...extra,
   };
+  // 앱에 프사·주소가 비어 있으면 서버에 있는 걸 지우지 않는다 (예전 아이디로 고정할 때 프사가 날아가지 않게)
+  if (!row.avatar_url) delete row.avatar_url;
+  if (!row.addr) delete row.addr;
   try {
     await sb('ig_homes?on_conflict=id', { method: 'POST', body: row, prefer: 'resolution=merge-duplicates,return=minimal' });
   } catch (e) {
@@ -934,6 +937,9 @@ function friendsPage() {
   const oldq = cy.friends.filter((f) => f.status === 'wait' && oldOurs(f.to_home) && !ours(f.from_home));
   // 우리 이름(차나희·류보민) 앞으로 왔는데 주소가 우리 것이 아닌 신청: 예전에 다른 앱 이름으로 올라간 우리 홈피 앞으로 온 것
   const ourNames = [nm(ME()), nm(BOMIN())];
+  // 우리 이름에 :me/:bomin 이고 체리톡 것이 아닌 홈피 = 예전 앱 이름으로 올라간 우리 홈피
+  const looksOurs = (h) => /:(me|bomin)$/.test(h) && appOf(h) !== 'cherrytalk' && ourNames.includes((cy.homes[h] || {}).name)
+    && Object.keys(cy.homes).some((x) => x !== h && appOf(x) === appOf(h) && ourNames.includes(cy.homes[x].name));
   const strayq = cy.friends.filter((f) => f.status === 'wait' && !ours(f.to_home) && !oldOurs(f.to_home) && !ours(f.from_home)
     && appOf(f.to_home) !== appOf(f.from_home) && /:(me|bomin)$/.test(f.to_home) && ourNames.includes(f.to_name || (cy.homes[f.to_home] || {}).name));
   const autoOk = cy.friends.filter((f) => f.status === 'ok' && f.to_home === BOMIN() && !ours(f.from_home));
@@ -955,7 +961,9 @@ function friendsPage() {
     + (inq.length ? '<h4>받은 신청</h4>' + inq.map((f) => row(f.from_home, f.from_name || nm(f.from_home), `${whose(f.to_home)}에게${f.from_nick ? ' · 일촌명 ' + f.from_nick : ''}${f.msg ? ' · ' + f.msg : ''}`, `<button type="button" class="pri" data-frok="${esc(f.id)}">수락</button><button type="button" data-frdel="${esc(f.id)}">거절</button>`)).join('') : '')
     + (outq.length ? '<h4>보낸 신청</h4>' + outq.map((f) => row(f.to_home, f.to_name || nm(f.to_home), `${whose(f.from_home)}가 · 기다리는 중`, `<button type="button" data-frdel="${esc(f.id)}">취소</button>`)).join('') : '')
     + '<h4>일촌</h4>' + (ok.length ? ok.map((f) => { const o = other(f); return row(o.h, o.n || nm(o.h), `${whose(o.mine)}의 일촌${o.k ? ' · ' + o.k : ''}`, `<button type="button" data-frgo="${esc(o.h)}">홈피</button><button type="button" data-frdel="${esc(f.id)}">끊기</button>`); }).join('') : '<div class="cye">아직 일촌이 없어요</div>')
-    + (cand.length ? '<h4>같은 공간의 홈피</h4>' + cand.map((h) => { const r = cy.homes[h]; return row(h, r.name || h, (r.addr ? '@' + r.addr + ' · ' : '') + appOf(h), `<button type="button" class="pri" data-frreq="${esc(h)}">일촌신청</button>`); }).join('') : '')
+    + (cand.length ? '<h4>같은 공간의 홈피</h4>' + cand.map((h) => { const r = cy.homes[h], mine = looksOurs(h);
+      return row(h, r.name || h, (r.addr ? '@' + r.addr + ' · ' : '') + appOf(h) + (mine ? ' · 예전 우리 홈피 같아요' : ''),
+        (mine ? `<button type="button" data-fradoptapp="${esc(appOf(h))}">이 아이디로 고정</button>` : '') + `<button type="button" class="pri" data-frreq="${esc(h)}">일촌신청</button>`); }).join('') : '')
     + '</div><div class="row end"><button type="button" class="btn ghost small" data-x>닫기</button></div>';
   openOverlay(panel);
   $q('[data-x]', panel).onclick = closeOverlay;
@@ -976,6 +984,11 @@ function friendsPage() {
         const f = cy.friends.find((x) => x.id === b.dataset.fradopt), na = appOf(f.to_home);
         if (!confirm(`우리 홈피 주소를 ${na}:me / ${na}:bomin 으로 바꿀까요?\n체리톡에 보이는 그 홈피가 우리 홈피가 되고, 이 신청을 받을 수 있어요.`)) return;
         await adoptAppName(na); closeOverlay(); await load(); render(); friendsPage(); toast('주소를 바꿨어요. 받은 신청에서 수락하면 돼요.'); return;
+      }
+      else if (b.dataset.fradoptapp) {
+        const na = b.dataset.fradoptapp;
+        if (!confirm(`우리 홈피 아이디를 ${na}:me / ${na}:bomin 으로 고정할까요?\n지금 아이디(${APP()})로 올라간 홈피는 지우고, 앞으로 계속 ${na}를 써요.`)) return;
+        await adoptAppName(na); closeOverlay(); await load(); render(); friendsPage(); toast(`아이디를 ${na}로 고정했어요.`); return;
       }
       else if (b.dataset.frold) { const f = cy.friends.find((x) => x.id === b.dataset.frold); if (!confirm('이 신청을 지울까요?')) return; await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'DELETE', prefer: 'return=minimal', app: f.to_app || appOf(f.to_home) }); }
       else if (b.dataset.frgo) { closeOverlay(); go(b.dataset.frgo, 'home'); return; }
