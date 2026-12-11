@@ -40,7 +40,7 @@ IMG_DIR = "data/img"
 
 CLAUDE_URL = "https://api.anthropic.com/v1/messages"
 NAI_URL = "https://image.novelai.net/ai/generate-image"
-NAI_MODEL = "nai-diffusion-4-5-full"
+NAI_MODEL = "nai-diffusion-5-full"   # NovelAI Diffusion V5 Full 고정 (다른 모델은 쓰지 않음)
 USER_AGENT = "BominMessenger/1.0 (personal app)"
 SB_URL = "https://yhvigzldqvtvrodzzlut.supabase.co"
 SB_KEY = "sb_publishable_EP9sLwdQilOYFyFy5hAs1Q_ssqNMW3z"
@@ -433,12 +433,15 @@ def nai_draw(cfg, prompt):
             "v4_negative_prompt": {"caption": {"base_caption": neg, "char_captions": ncap}, "legacy_uc": False},
         },
     }
-    data = json.dumps(body).encode()
+    model = NAI_MODEL
     headers = {"Content-Type": "application/json", "Authorization": "Bearer " + token, "User-Agent": USER_AGENT}
     reasons = {401: "NovelAI 토큰이 틀렸거나 만료됐어요 (Persistent API Token으로 다시 받기).",
                402: "Anlas가 부족해요.", 403: "NovelAI가 요청을 막았어요 (403).",
-               400: "NovelAI가 요청을 거절했어요 (400). 모델 이름이 바뀌었을 수 있어요."}
+               400: "NovelAI가 V5 Full 요청을 거절했어요 (400)."}
     for attempt in range(4):
+        body["model"] = model
+        data = json.dumps(body).encode()
+        print(f"NovelAI 모델: {model}")
         req = urllib.request.Request(NAI_URL, data=data, method="POST", headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=150) as r:
