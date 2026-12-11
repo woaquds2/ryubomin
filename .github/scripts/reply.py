@@ -247,7 +247,9 @@ def persona(cfg, summary="", hompy=False):
     if hompy:
         parts.append("[현재 시각]\n" + now_label(cfg, year=2004))
         parts.append("[미니홈피 배경]\n미니홈피는 2004년이 배경이다. 2004년 대학생이 싸이월드에 쓰듯 쓴다. "
-                     "스마트폰, 카톡, SNS, 요즘 유행어처럼 2004년 이후의 것은 꺼내지 않는다.")
+                     "스마트폰, 카톡, SNS, 요즘 유행어처럼 2004년 이후의 것은 꺼내지 않는다.\n"
+                     "다른 사람(일촌·친구) 글에 나온 시간·요일·낮밤은 그 사람이 사는 곳 기준이다. "
+                     "내 쪽 시각과 안 맞아도 이상하다고 하거나 지적하지 않고, 글에 적힌 대로 받아들인다.")
     else:
         parts.append("[현재 시각]\n" + now_label(cfg))
     return "\n\n".join(parts)
@@ -933,6 +935,7 @@ def comment_friend_posts(cfg, hp, done_ids, limit=2):
         except ValueError:
             continue
         fresh.append(p)
+    fresh.sort(key=lambda p: datetime.fromisoformat((p.get("at") or "").replace("Z", "+00:00")), reverse=True)   # 시간대 달라도 실제 시각 순
     done = []
     for p in fresh[:limit]:
         photo = f"\n(사진: {p['descr']})" if p.get("descr") else ("\n(사진 있음)" if p.get("img_url") else "")
