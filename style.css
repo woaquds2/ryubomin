@@ -676,3 +676,5 @@ select {
 .pwrow { display: flex; gap: 6px; align-items: center; }
 .pwrow input { flex: 1; min-width: 0; }
 .pwrow .btn { flex: none; }
+#reload-hompy.spin svg { animation: cyspin .8s linear infinite; }
+@keyframes cyspin { to { transform: rotate(360deg); } }

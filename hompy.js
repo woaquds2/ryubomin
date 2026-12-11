@@ -77,7 +77,7 @@ function kwFonts() {
 function avatar(h) {
   if (h === BOMIN()) return state.config.avatar || H().avatar_url || (cy.homes[h] || {}).avatar_url || '';
   if (h === ME()) return myCfg(h).avatar_data || myCfg(h).avatar_url || (cy.homes[h] || {}).avatar_url || '';
-  return (cy.homes[h] || {}).avatar_url || cy.avs[h] || '';
+  return picURL({ img_url: (cy.homes[h] || {}).avatar_url }) || picURL({ img_url: cy.avs[h] }) || '';
 }
 function avHTML(h, cls = '') {
   const u = avatar(h), n = nm(h);
@@ -259,6 +259,7 @@ async function load() {
     cy.loaded = true;
     await housekeeping();
   } finally {
+    loading = false;
   }
 }
 
@@ -1090,7 +1091,13 @@ async function open() {
   try { await load(); } catch (e) { fail(e); }
   render();
 }
-async function reload() { try { await load(); } catch (e) { fail(e); } render(); }
+async function reload() {
+  const btn = $('reload-hompy');
+  if (btn) { btn.disabled = true; btn.classList.add('spin'); }
+  try { await load(); toast('새로고침했어요'); } catch (e) { fail(e); }
+  if (btn) { btn.disabled = false; btn.classList.remove('spin'); }
+  render();
+}
 
 let bound = false;
 function bind() {
