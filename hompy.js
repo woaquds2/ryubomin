@@ -265,8 +265,7 @@ async function housekeeping() {
   if (H().auto_accept) {
       for (const f of cy.friends.filter((x) => x.status === 'wait' && x.to_home === BOMIN())) {
         const upd = { status: 'ok', to_nick: info(BOMIN()).nick, to_name: nm(BOMIN()) };
-        await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: upd, app: f.to_app || APP() });
-        Object.assign(f, upd);
+        await acceptFriend(f, upd);
         toast(`${f.from_name || nm(f.from_home)}님과 보민이 일촌이 됐어요`);
       }
     }
@@ -309,6 +308,19 @@ async function syncAll() {
   }
   // 앱 이름(홈피 아이디 앞부분)은 나희 데이터(config)에 한 번 저장된 걸 계속 쓴다. 막혀도 저절로 바꾸지 않는다.
   for (const h of [ME(), BOMIN()]) await syncHome(h);
+}
+/* 받은 일촌신청 받기: x-app 은 그 줄의 to_app. 서버가 조용히 0줄만 고치는 경우(권한)까지 확인한다 */
+async function acceptFriend(f, body) {
+  const tries = [...new Set([f.to_app, appOf(f.to_home), APP()].filter(Boolean))];
+  for (const app of tries) {
+    const got = await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'PATCH', prefer: 'return=representation', body, app });
+    if (Array.isArray(got) && got.length) { Object.assign(f, body); return; }
+  }
+  // 줄이 아직 있나? (상대가 지웠을 수도)
+  const still = (await sb(`ig_friends?id=eq.${enc(f.id)}&select=id,to_app,to_home,status`))[0];
+  if (!still) throw new Error('그 신청이 서버에 없어요. 상대가 지웠거나 다시 보낸 것 같아요. 새로고침해 주세요.');
+  if (still.status === 'ok') { Object.assign(f, body); return; }
+  throw new Error(`서버가 받기를 허락하지 않았어요. 신청서의 받는 앱(to_app)은 ${still.to_app}, 우리 앱 이름은 ${APP()}예요. 체리톡 주인에게 이 줄을 확인해 달라고 해 주세요.`);
 }
 /* 주소를 바꾼 뒤, 예전 앱 이름으로 남은 우리 홈피 줄 지우기 (같은 공간에 '차나희'가 둘 보이지 않게) */
 async function dropOldHomes(oldApp) {
@@ -978,7 +990,7 @@ function friendsPage() {
   panel.onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     try {
-      if (b.dataset.frok) { const f = cy.friends.find((x) => x.id === b.dataset.frok); const nick = await promptModal('일촌명 정하기', info(f.to_home).nick || '', { rows: 1, okLabel: '수락', hint: `${f.from_name || nm(f.from_home)}님에게 보일 일촌명` }); if (nick == null) return; await sb(`ig_friends?id=eq.${enc(f.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: { status: 'ok', to_nick: nick.trim().slice(0, 12), to_name: nm(f.to_home) }, app: f.to_app || appOf(f.to_home) }); toast('일촌이 됐어요'); }
+      if (b.dataset.frok) { const f = cy.friends.find((x) => x.id === b.dataset.frok); const nick = await promptModal('일촌명 정하기', info(f.to_home).nick || '', { rows: 1, okLabel: '수락', hint: `${f.from_name || nm(f.from_home)}님에게 보일 일촌명` }); if (nick == null) return; await acceptFriend(f, { status: 'ok', to_nick: nick.trim().slice(0, 12), to_name: nm(f.to_home) }); toast('일촌이 됐어요'); }
       else if (b.dataset.frdel) { if (!confirm('정말 할까요?')) return; await sb(`ig_friends?id=eq.${enc(b.dataset.frdel)}`, { method: 'DELETE', prefer: 'return=minimal' }); }
       else if (b.dataset.fradopt) {
         const f = cy.friends.find((x) => x.id === b.dataset.fradopt), na = appOf(f.to_home);
@@ -1004,7 +1016,7 @@ function friendsPage() {
     const send = async (from) => {
       const back = F.find((f) => f.from_home === target && f.to_home === from && f.status === 'wait');
       try {
-        if (back) { await sb(`ig_friends?id=eq.${enc(back.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: { status: 'ok', to_nick: info(from).nick, to_name: nm(from) }, app: back.to_app || APP() }); toast('상대가 먼저 신청해서 수락했어요'); }
+        if (back) { await acceptFriend(back, { status: 'ok', to_nick: info(from).nick, to_name: nm(from) }); toast('상대가 먼저 신청해서 수락했어요'); }
         else {
           const nick = await promptModal(`${r.name || target}님에게 일촌신청`, info(from).nick || '', { rows: 1, okLabel: '신청', hint: `${whose(from)} 쪽 일촌명` });
           if (nick == null) return;
