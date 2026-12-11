@@ -95,6 +95,8 @@ const p2 = (n) => ('0' + n).slice(-2);
 const cyDate = (at, t) => { const d = when(at, t); return `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())}`; };
 const cyDT = (at, t) => { const d = when(at, t); return `${cyDate(at, t)} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
 const cyKey = (at, t) => when(at, t).getTime();
+/* 시간대가 붙은 시각(-08:00 등)도 실제 시각으로 비교 */
+const tms = (at) => { const v = Date.parse(at || ''); return Number.isNaN(v) ? 0 : v; };
 const strip = (t) => String(t || '').replace(CYD, '').replace(/^[ \t]+|[ \t]+$/g, '').replace(/^\n+|\n+$/g, '');
 const dayOf = (at) => { const d = new Date(at); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 const today = () => dayOf(Date.now());
@@ -108,7 +110,7 @@ function postOf(r) {
 const likesOf = (id) => cy.likes.filter((l) => l.post_id === id);
 function commentsOf(id) {
   const list = cy.comments.filter((c) => c.post_id === id).map((c) => ({ id: c.id, by: c.who, text: c.text || '', at: c.at, to: c.to_id || null }))
-    .sort((a, b) => (a.at < b.at ? -1 : 1));
+    .sort((a, b) => tms(a.at) - tms(b.at));
   const by = {}, kids = {}, top = [], out = [];
   list.forEach((c) => { by[c.id] = c; });
   const root = (c) => { let n = 0; while (c.to && by[c.to] && n++ < 20) c = by[c.to]; return c.id; };
@@ -132,7 +134,7 @@ function people() {
   });
   return out;
 }
-const feed = () => cy.posts.filter((x) => x.by !== ME() && friendOK(x.by)).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 40);
+const feed = () => cy.posts.filter((x) => x.by !== ME() && friendOK(x.by)).sort((a, b) => tms(b.at) - tms(a.at)).slice(0, 40);
 const guestOf = (h) => cy.guest.filter((g) => g.host === h).sort((a, b) => cyKey(b.at, b.text) - cyKey(a.at, a.text));
 const ilchonOf = (h) => cy.ilchon.filter((i) => i.host === h).sort((a, b) => cyKey(b.at, b.text) - cyKey(a.at, a.text));
 function todayCount(h) {
@@ -401,11 +403,8 @@ function photoHTML(x) {
   if (li) return `<div class="igph"><img alt="" data-cyloc="${esc(li)}"></div>`;
   const gu = guessImg(x);
   if (gu) return `<div class="igph igdesc" data-cyguess="${esc(gu)}">${CAM}<span>${esc(x.desc || '')}</span></div>`;
-  // 친구가 설명만 올린 사진: 우리 쪽에서 그려 볼 수 있게
-  const can = x.ext && x.desc && state.config.nai_enabled;
-  const busy = S.busy.has(x.id);
-  return `<div class="igph igdesc">${CAM}<span>${esc(x.desc || '')}</span>`
-    + (can ? `<button type="button" class="cydraw" data-cydraw="${esc(x.id)}"${busy ? ' disabled' : ''}>${busy ? '그리는 중…' : '이 설명으로 그려 보기'}</button>` : '') + '</div>';
+  // 친구가 아직 그림 없이 설명만 공유한 사진 (그림이 공유되면 저절로 바뀜)
+  return `<div class="igph igdesc">${CAM}<span>${esc(x.desc || '')}</span></div>`;
 }
 /* 체리톡은 글 그림을 저장소 ig/<공유암호>/<글아이디>.jpg 에 올린다 (줄 아이디 = 앱이름_글아이디) */
 const guessMiss = new Set();
@@ -673,7 +672,7 @@ function renderSkin(L, ppl) {
           + (x.imgUrl ? `<img class="picimg" src="${esc(x.imgUrl)}" data-cyview="${esc(x.imgUrl)}" alt="">`
             : locImg(x) ? `<img class="picimg" data-cyloc="${esc(locImg(x))}" alt="">`
             : guessImg(x) ? `<div class="pic" data-cyguess="${esc(guessImg(x))}">${esc(x.desc || '')}</div>`
-            : `<div class="pic">${esc(x.desc || '')}${x.ext && x.desc && state.config.nai_enabled ? `<br><button type="button" class="cydraw" data-cydraw="${esc(x.id)}"${S.busy.has(x.id) ? ' disabled' : ''}>${S.busy.has(x.id) ? '그리는 중…' : '이 설명으로 그려 보기'}</button>` : ''}</div>`)
+            : `<div class="pic">${esc(x.desc || '')}</div>`)
           + (S.busy.has(x.id) ? '<div class="gray small">그리는 중…</div>' : '')
           + `<div class="cap">${esc(strip(x.caption))}</div><div class="meta"><a data-cylike="${esc(x.id)}"${me ? ' class="on"' : ''}>공감 ${lk.length}</a></div>`
           + '<div class="cmts">' + cs.map((cm) => `<div data-cyc="${esc(x.id)}|${esc(cm.id)}"${cm.to ? ' class="rep"' : ''}><span class="who">${esc(nm(cm.by))}</span> : <span class="t">${esc(strip(cm.text))}</span> <span class="gray">(${cyDT(cm.at, cm.text).slice(2)})</span></div>`).join('')
