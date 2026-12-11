@@ -371,6 +371,11 @@ function tabsFor(h) {
 }
 
 function render() {
+  renderInner();
+  hydrateLoc(host());
+  if (cySR) hydrateLoc(cySR);
+}
+function renderInner() {
   const L = host(); if (!L) return;
   $('hompy-title').textContent = '미니홈피';
   if (!ready()) {
@@ -388,9 +393,24 @@ function render() {
 
 function errLine(k) { return cy.errs[k] ? `<p class="cyerr">${esc(cy.errs[k])}</p>` : ''; }
 
+const locImg = (x) => (((cy.local || {}).posts || {})[x.id] || {}).img || '';
 function photoHTML(x) {
   if (x.imgUrl) return `<div class="igph"><img alt="" src="${esc(x.imgUrl)}" data-cyview="${esc(x.imgUrl)}" loading="lazy"></div>`;
-  return `<div class="igph igdesc">${CAM}<span>${esc(x.desc || '')}</span></div>`;
+  const li = locImg(x);
+  if (li) return `<div class="igph"><img alt="" data-cyloc="${esc(li)}"></div>`;
+  // 친구가 설명만 올린 사진: 우리 쪽에서 그려 볼 수 있게
+  const can = x.ext && x.desc && state.config.nai_enabled;
+  const busy = S.busy.has(x.id);
+  return `<div class="igph igdesc">${CAM}<span>${esc(x.desc || '')}</span>`
+    + (can ? `<button type="button" class="cydraw" data-cydraw="${esc(x.id)}"${busy ? ' disabled' : ''}>${busy ? '그리는 중…' : '이 설명으로 그려 보기'}</button>` : '') + '</div>';
+}
+/* 우리 data 브랜치에 저장된(암호화된) 그림을 풀어서 보여 주기 */
+function hydrateLoc(root) {
+  if (!root) return;
+  root.querySelectorAll('img[data-cyloc]').forEach((img) => {
+    const p = img.dataset.cyloc; img.removeAttribute('data-cyloc');
+    imageURL(p).then((u) => { img.src = u; img.dataset.cyview = u; }).catch(() => { img.alt = '그림을 못 불러왔어요'; });
+  });
 }
 function commentsHTML(x) {
   const cs = commentsOf(x.id);
@@ -551,7 +571,7 @@ function shadow(L) {
   if (!cyHost) {
     cyHost = document.createElement('div'); cyHost.className = 'cyhost';
     cySR = cyHost.attachShadow({ mode: 'open' });
-    cySR.innerHTML = '<link rel="stylesheet" href="cy/skin.css?v=1"><link rel="stylesheet" href="cy/kitsch.css?v=17"><link rel="stylesheet" href="cy/navy.css?v=14"><style>' + CYX + '</style><div class="cyw"></div>';
+    cySR.innerHTML = '<link rel="stylesheet" href="cy/skin.css?v=1"><link rel="stylesheet" href="cy/kitsch.css?v=17"><link rel="stylesheet" href="cy/navy.css?v=14"><style>' + CYX + '.cydraw{margin-top:8px;padding:5px 12px;border-radius:999px;border:1px solid var(--point,#f2832f);background:#fff;color:var(--point,#f2832f);font-size:11px;font-weight:700;cursor:pointer}.cydraw:disabled{opacity:.6}</style><div class="cyw"></div>';
     $q('link', cySR).onload = () => { if (skinOn()) fit(); };
     cySR.addEventListener('click', (e) => {
       const mm = e.target.closest('.gb-write .mm');
@@ -631,7 +651,9 @@ function renderSkin(L, ppl) {
         const lk = likesOf(x.id), me = lk.some((l) => l.who === ME()), cs = commentsOf(x.id), to = replyTo[x.id], toc = to && cs.find((y) => y.id === to);
         return `<div class="album" id="cyp-${esc(x.id)}"><div>${S.tab === 'feed' ? `<a class="gray" data-cyhome="${esc(x.by)}">[${esc(nm(x.by))}]</a> ` : ''}<b>${esc(title(x))}</b> <span class="gray small">${cyDT(x.at, x.caption)}</span>`
           + (ours(x.by) ? ` <a class="gray small" style="float:right" data-cymenu="${esc(x.id)}">관리</a>` : '') + '</div>'
-          + (x.imgUrl ? `<img class="picimg" src="${esc(x.imgUrl)}" data-cyview="${esc(x.imgUrl)}" alt="">` : `<div class="pic">${esc(x.desc || '')}</div>`)
+          + (x.imgUrl ? `<img class="picimg" src="${esc(x.imgUrl)}" data-cyview="${esc(x.imgUrl)}" alt="">`
+            : locImg(x) ? `<img class="picimg" data-cyloc="${esc(locImg(x))}" alt="">`
+            : `<div class="pic">${esc(x.desc || '')}${x.ext && x.desc && state.config.nai_enabled ? `<br><button type="button" class="cydraw" data-cydraw="${esc(x.id)}"${S.busy.has(x.id) ? ' disabled' : ''}>${S.busy.has(x.id) ? '그리는 중…' : '이 설명으로 그려 보기'}</button>` : ''}</div>`)
           + (S.busy.has(x.id) ? '<div class="gray small">그리는 중…</div>' : '')
           + `<div class="cap">${esc(strip(x.caption))}</div><div class="meta"><a data-cylike="${esc(x.id)}"${me ? ' class="on"' : ''}>공감 ${lk.length}</a></div>`
           + '<div class="cmts">' + cs.map((cm) => `<div data-cyc="${esc(x.id)}|${esc(cm.id)}"${cm.to ? ' class="rep"' : ''}><span class="who">${esc(nm(cm.by))}</span> : <span class="t">${esc(strip(cm.text))}</span> <span class="gray">(${cyDT(cm.at, cm.text).slice(2)})</span></div>`).join('')
@@ -694,6 +716,7 @@ function onClick(e) {
   if (pick('[data-cyback]')) { back(); return; }
   if (pick('[data-cyclose]')) { show('chat'); return; }
   if ((b = pick('[data-cyview]'))) { openViewer(b.dataset.cyview); return; }
+  if ((b = pick('[data-cydraw]'))) { drawExt(b.dataset.cydraw); return; }
   if ((b = pick('.c2pf .cyav'))) { const u = avatar(S.who); if (u) openViewer(u); return; }
   if (pick('[data-cyilc]')) { friendsList(); return; }
   if ((b = pick('[data-cytab]'))) { go(S.who, b.dataset.cytab); return; }
@@ -826,6 +849,10 @@ async function editPost(x) {
   const v = await promptModal('글 고치기', x.caption, { hint: '첫 줄이 사진첩 제목이 돼요.' });
   if (v == null || !v.trim() || v === x.caption) return;
   try { await sb(`ig_posts?id=eq.${enc(x.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: { caption: v.trim() } }); x.caption = v.trim(); render(); toast('고쳤어요'); } catch (e) { fail(e); }
+}
+async function drawExt(id) {
+  const x = findPost(id); if (!x || S.busy.has(id)) return;
+  await redraw(x, '');
 }
 async function redraw(x, prompt) {
   S.busy.add(x.id); render(); toast('그리는 중이에요');
